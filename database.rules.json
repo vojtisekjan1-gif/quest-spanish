@@ -1,0 +1,17 @@
+{
+  "rules": {
+    "players": {
+      "$name": {
+        ".read": true,
+        ".write": true,
+        ".validate": "$name.matches(/^[a-z0-9]{1,30}$/) && newData.hasChildren(['data'])",
+        "data": {
+          ".validate": "newData.isString() && newData.val().length < 400000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
