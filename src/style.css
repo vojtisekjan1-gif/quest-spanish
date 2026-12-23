@@ -76,6 +76,8 @@ button.primary { background: var(--accent); color: var(--on-accent); border-colo
 button.danger { color: var(--bad); }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
+.switch-player { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+
 .ratings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
 .rating { border-width: 2px; border-top-width: 6px; padding: 10px 6px; }
 .rating.again { border-color: var(--bad); }

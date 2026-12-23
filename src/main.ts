@@ -176,6 +176,7 @@ let restoring = false; // the app is putting saved progress back on screen
 let connecting = false; // waiting for the online storage before the game starts
 let onlineTimer: ReturnType<typeof setTimeout> | undefined;
 let unsaved = false; // something is not in the online storage yet
+let asking = false; // "Kdo hraje?" is on screen, although this browser remembers a player
 let namedPlayer = false; // a new player gave a name on the welcome screen and picks a level now
 
 function playsOnline(): boolean {
@@ -260,14 +261,36 @@ async function choosePlayer(name: string): Promise<void> {
   render();
 }
 
-// Another person, or the same one under another name, wants to play in this browser.
-async function changePlayer(): Promise<void> {
-  if (playsOnline() && !(await saveOnline())) {
-    showToast("Postup se teď nepodařilo uložit na internet. Zkus to za chvíli.");
+// The answer to "Kdo hraje?" when this browser remembers a player. The same name goes on
+// where it was. Another name first saves the remembered player online, then takes over.
+async function confirmPlayer(typed: string): Promise<void> {
+  const name = cleanName(typed);
+  if (playerKey(name) === "") {
+    showToast("Napiš, kdo hraje.");
     render();
     return;
   }
-  startOver();
+  if (playerKey(progress.name) === "") progress.name = name; // played without a name until now
+  const samePlayer = playerKey(name) === playerKey(progress.name);
+  connecting = true;
+  render();
+  const ready = samePlayer ? await loadOnline().then(() => true) : await saveOnline();
+  connecting = false;
+  if (!ready) showToast("Hráče teď nejde změnit, protože nejde internet. Zkus to za chvíli.");
+  asking = !ready;
+  if (ready && !samePlayer) {
+    startOver();
+    await choosePlayer(name);
+    return;
+  }
+  render();
+}
+
+// Nothing changes until another name is confirmed.
+function changePlayer(): void {
+  asking = true;
+  view = "home";
+  render();
 }
 
 function startOver(): void {
@@ -732,6 +755,7 @@ function homeView(): string {
   return `
     <section class="card today">
       <h1><span lang="es">¡Hola${progress.name ? `, ${esc(progress.name)}` : ""}!</span></h1>
+      ${switchPlayer()}
       <p>${goalMet ? "Dnešní cíl je splněný. Paráda!" : "Stačí pár minut denně."}</p>
       <div class="goal"><div style="width:${goalPct}%"></div></div>
       <p>Dnes ${xpToday()} z ${goal} bodů</p>
@@ -745,6 +769,11 @@ function homeView(): string {
       <h2>Naučená slova</h2>
       ${levelLines}
     </section>`;
+}
+
+function switchPlayer(): string {
+  if (!playsOnline()) return "";
+  return `<p class="switch-player">Nejsi ${esc(progress.name)}? <button data-action="change-player">Změnit hráče</button></p>`;
 }
 
 const LEVEL_NAMES: Record<Level, string> = { A1: "Začátečník (A1)", A2: "Mírně pokročilý (A2)", B1: "Pokročilý (B1)" };
@@ -761,6 +790,24 @@ function modeButton(target: View, icon: string, title: string, text: string, ope
     <span><strong>${title}</strong><span class="mode-text">${text}</span></span></button>`;
 }
 
+function nameField(label: string): string {
+  return `
+      <label>${label}
+        <input type="text" id="name" maxlength="${MAX_NAME_LENGTH}" autocomplete="given-name" value="${esc(progress.name || GIFT_NAME)}" />
+      </label>`;
+}
+
+// The first screen every time the app opens. The last player only confirms the name.
+function whoPlaysView(): string {
+  return `
+    <section class="card today"><h1 lang="es">¡Hola!</h1></section>
+    <section class="card">
+      ${nameField("Kdo hraje?")}
+      <button class="primary" data-action="confirm-player">Hrát</button>
+      <p class="muted">Budeš pokračovat tam, kde jsi skončil.</p>
+    </section>`;
+}
+
 // First visit: a name and a level, in plain words.
 function welcomeView(): string {
   const options: [Level, string, string][] = [
@@ -768,11 +815,7 @@ function welcomeView(): string {
     ["A2", "Něco už umím", "Základy znám, chci je rozšířit."],
     ["B1", "Domluvím se", "Chci bohatší slovní zásobu."],
   ];
-  const nameField = `
-      <label>${canSync() ? "Kdo hraje?" : "Jak ti máme říkat? (nemusíš vyplnit)"}
-        <input type="text" id="name" maxlength="${MAX_NAME_LENGTH}" autocomplete="given-name" value="${esc(progress.name || GIFT_NAME)}" />
-      </label>`;
-  const playerChoice = `${nameField}
+  const playerChoice = `${nameField("Kdo hraje?")}
       <button class="primary" data-action="choose-player">Pokračovat</button>
       <p class="muted">Pod tímhle jménem se ukládá tvůj postup. Napiš ho i na jiném zařízení a budeš pokračovat.</p>`;
   const levelChoice = `<h2>Kolik už umíš španělsky?</h2>
@@ -790,7 +833,7 @@ function welcomeView(): string {
       <p>Tahle španělština je dárek přímo pro tebe. Budeš se učit hrou: kartičky, skládání vět a souboje s příšerami.</p>
     </section>
     <section class="card">
-      ${canSync() ? "" : nameField}
+      ${canSync() ? "" : nameField("Jak ti máme říkat? (nemusíš vyplnit)")}
       ${askLevel ? levelChoice : playerChoice}
     </section>`;
 }
@@ -1263,6 +1306,11 @@ function render(): void {
     app.innerHTML = `<main><section class="card center"><p>Načítám tvůj postup…</p></section></main>`;
     return;
   }
+  if (asking) {
+    app.innerHTML = `<header class="top"><div class="brand">Quest Spanish</div></header>${celebrationBanner()}<main>${whoPlaysView()}</main>`;
+    hideToastLater();
+    return;
+  }
   const body = {
     home: homeView,
     sentences: sentencesView,
@@ -1275,15 +1323,17 @@ function render(): void {
     settings: settingsView,
   }[view]();
   app.innerHTML = `${header()}${celebrationBanner()}<main>${body}</main>${nav()}`;
-  if (celebrate) {
-    const msg = celebrate;
-    setTimeout(() => {
-      if (celebrate === msg) {
-        celebrate = null;
-        document.querySelector(".toast")?.remove();
-      }
-    }, 2500);
-  }
+  hideToastLater();
+}
+
+function hideToastLater(): void {
+  if (!celebrate) return;
+  const msg = celebrate;
+  setTimeout(() => {
+    if (celebrate !== msg) return;
+    celebrate = null;
+    document.querySelector(".toast")?.remove();
+  }, 2500);
 }
 
 // --- Events -----------------------------------------------------------------
@@ -1380,8 +1430,11 @@ app.addEventListener("click", (event) => {
     case "choose-player":
       void choosePlayer((document.getElementById("name") as HTMLInputElement).value);
       break;
+    case "confirm-player":
+      void confirmPlayer((document.getElementById("name") as HTMLInputElement).value);
+      break;
     case "change-player":
-      void changePlayer();
+      changePlayer();
       break;
   }
 });
@@ -1411,9 +1464,15 @@ async function restoreBackup(file: File): Promise<void> {
   render();
 }
 
+// Enter in the name field works like the button under it.
+app.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || (event.target as HTMLElement).id !== "name") return;
+  document.querySelector<HTMLElement>('[data-action="confirm-player"], [data-action="choose-player"]')?.click();
+});
+
 app.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
-  if (target.id === "name" && progress.welcomed) {
+  if (target.id === "name" && progress.welcomed && !asking) {
     progress.name = cleanName((target as HTMLInputElement).value);
     persist();
   }
@@ -1435,22 +1494,18 @@ app.addEventListener("change", (event) => {
 
 // Skipped on screens with a text field: a redraw would delete what is being typed.
 onVoicesReady(() => {
-  if (progress.welcomed && view !== "settings") render();
+  if (progress.welcomed && !asking && view !== "settings") render();
 });
 restoreSessions();
-connecting = playsOnline();
+asking = canSync() && progress.welcomed;
 render();
-void loadOnline().finally(() => {
-  connecting = false;
-  render();
-});
 
 // Leaving the page saves what is waiting. Coming back gets what another device did,
 // unless something is open on the screen that a change would interrupt.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     if (unsaved) void saveOnline();
-  } else if (view === "home" && !unsaved) {
+  } else if (progress.welcomed && !asking && view === "home" && !unsaved) {
     void loadOnline().then(render);
   }
 });
