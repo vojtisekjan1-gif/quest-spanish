@@ -1,5 +1,5 @@
 import "./style.css";
-import { LEVELS, WORDS, exampleParts, type Level, type Word } from "./data/words";
+import { LEVELS, WORDS, exampleParts, plainExample, type Level, type Word } from "./data/words";
 import { newCard, review, type CardState, type Rating } from "./srs";
 import { SESSION_SIZE, buildStudyQueue, dueStudyWords } from "./study";
 import {
@@ -12,7 +12,17 @@ import {
   xpForAnswer,
   xpForRating,
 } from "./gamification";
-import { loadProgress, resetProgress, saveProgress, type Progress } from "./storage";
+import {
+  MAX_NAME_LENGTH,
+  cleanName,
+  keepStorage,
+  loadProgress,
+  parseBackup,
+  resetProgress,
+  saveProgress,
+  type Progress,
+} from "./storage";
+import { buildSentenceRound, isRightOrder, makeTiles } from "./sentences";
 import {
   ITEM_IDS,
   ITEM_NAMES,
@@ -62,7 +72,7 @@ import { coinSvg, heroSvg, itemSvg, monsterSvg, regionSvg } from "./art";
 import { canSpeak, onVoicesReady, speak } from "./speech";
 import { shuffle } from "./util";
 
-type View = "home" | "study" | "adventure" | "words" | "achievements" | "settings";
+type View = "home" | "study" | "sentences" | "result" | "more" | "adventure" | "words" | "achievements" | "settings";
 
 // Refresh daily HP as soon as the app loads.
 const initial = loadProgress();
@@ -78,6 +88,18 @@ let sessionXp = 0;
 let mcChoices: Choice[] = [];
 let mcAnswered: string | null = null; // word id of the chosen option
 let celebrate: string | null = null;
+
+let missed: Word[] = []; // words the player missed in this lesson, shown on the result screen
+let sessionCorrect = 0;
+let sessionAnswers = 0;
+let resultOf: "study" | "sentences" = "study"; // what the result screen reports on
+
+// "Build the sentence" round.
+let round: Word[] = [];
+let roundIndex = 0;
+let tiles: string[] = [];
+let picked: number[] = []; // positions in `tiles`, in the order they were tapped
+let sentenceChecked = false;
 
 // Adventure battle state (kept in memory; HP and items are saved as they change).
 let battleMonster: Monster | null = null;
@@ -150,7 +172,7 @@ function addXp(amount: number): void {
   if (progress.xpToday.day !== today()) progress.xpToday = { day: today(), amount: 0 };
   progress.xpToday.amount += amount;
   const after = levelProgress(progress.xp).level;
-  if (after > before) showToast(`Postup na Lv ${after}!`);
+  if (after > before) showToast(`Postup na ${after}. úroveň!`);
 }
 
 function cardStateFor(word: Word): CardState {
@@ -184,15 +206,44 @@ function refreshBadges(): void {
 // --- Study mode -------------------------------------------------------------
 
 function startStudy(): void {
+  round = []; // a lesson and a sentence round share one score, so starting one drops the other
   queue = buildStudyQueue(WORDS, progress.cards, Date.now(), SESSION_SIZE, Math.random, progress.startLevel);
   index = 0;
   revealed = false;
-  sessionStreak = 0;
-  sessionXp = 0;
+  resetScore();
   mcAnswered = null;
   prepareChoices();
   view = "study";
   render();
+  speakCard();
+}
+
+function resetScore(): void {
+  sessionStreak = 0;
+  sessionXp = 0;
+  sessionCorrect = 0;
+  sessionAnswers = 0;
+  missed = [];
+}
+
+// Reads Spanish aloud by itself, unless the player turned that off in the settings.
+function autoSpeak(text: string): void {
+  if (progress.autoSpeak) speak(text);
+}
+
+function speakCard(): void {
+  if (queue[index]) autoSpeak(queue[index].spanish);
+}
+
+// Counts the answer for the result screen. A word missed for the first time
+// comes back once more at the end of the lesson.
+function countAnswer(word: Word, correct: boolean): void {
+  sessionAnswers++;
+  if (correct) sessionCorrect++;
+  else if (!missed.includes(word)) {
+    missed.push(word);
+    queue.push(word);
+  }
 }
 
 // Every third card is multiple choice, the rest are flashcards.
@@ -217,6 +268,7 @@ function rate(rating: Rating): void {
   const gained = xpForRating(rating);
   sessionXp += gained;
   sessionStreak = rating === "again" ? 0 : sessionStreak + 1;
+  countAnswer(word, rating !== "again");
   addXp(gained);
   persist();
   afterAnswer();
@@ -232,6 +284,8 @@ function answerChoice(wordId: string): void {
   const gained = xpForAnswer(correct, sessionStreak);
   sessionXp += gained;
   sessionStreak = correct ? sessionStreak + 1 : 0;
+  countAnswer(word, correct);
+  announce(correct ? "Správně!" : `Vedle. Správně je: ${word.meaning}.`);
   addXp(gained);
   persist();
   render();
@@ -241,22 +295,93 @@ function afterAnswer(): void {
   revealed = false;
   index++;
   if (index >= queue.length) {
-    finishSession();
+    finishSession("study");
     return;
   }
   prepareChoices();
   render();
+  speakCard();
 }
 
-function finishSession(): void {
+// Counts the day into the streak and shows how the lesson went.
+function finishSession(kind: "study" | "sentences"): void {
   const next = nextStreak({ streak: progress.streak, lastDay: progress.lastDay }, today());
   progress.streak = next.streak;
   progress.lastDay = next.lastDay;
   refreshBadges();
   persist();
-  queue = []; // the Study tab starts a new session from here
+  if (kind === "study") {
+    queue = []; // the Study tab starts a new session from here
+    index = 0;
+  } else {
+    round = [];
+    roundIndex = 0;
+  }
+  resultOf = kind;
+  view = "result";
+  render();
+}
+
+// --- Build the sentence -----------------------------------------------------
+
+function startSentences(): void {
+  queue = []; // see startStudy
   index = 0;
-  view = "home";
+  round = buildSentenceRound(WORDS, progress.cards, progress.startLevel);
+  roundIndex = 0;
+  resetScore();
+  view = "sentences";
+  prepareSentence();
+  render();
+}
+
+function prepareSentence(): void {
+  tiles = makeTiles(round[roundIndex].example);
+  picked = [];
+  sentenceChecked = false;
+}
+
+function pickTile(tile: number): void {
+  if (sentenceChecked || picked.includes(tile)) return;
+  picked.push(tile);
+  if (picked.length === tiles.length) checkSentence();
+  render();
+}
+
+function unpickTile(tile: number): void {
+  if (sentenceChecked) return;
+  picked = picked.filter((t) => t !== tile);
+  render();
+}
+
+function sentenceIsRight(): boolean {
+  return isRightOrder(picked.map((t) => tiles[t]), round[roundIndex].example);
+}
+
+// Runs by itself once the last word is placed.
+function checkSentence(): void {
+  const word = round[roundIndex];
+  const correct = sentenceIsRight();
+  sentenceChecked = true;
+  sessionAnswers++;
+  if (correct) sessionCorrect++;
+  else missed.push(word);
+  const gained = xpForAnswer(correct, sessionStreak);
+  sessionStreak = correct ? sessionStreak + 1 : 0;
+  sessionXp += gained;
+  addXp(gained);
+  persist();
+  announce(correct ? "Správně!" : `Naše věta zní: ${plainExample(word.example)}`);
+  autoSpeak(plainExample(word.example));
+}
+
+function nextSentence(): void {
+  roundIndex++;
+  if (roundIndex >= round.length) {
+    finishSession("sentences");
+    return;
+  }
+  prepareSentence();
   render();
 }
 
@@ -320,7 +445,7 @@ function finishBattle(): void {
   progress.adventure = result.adv;
   battleReward = result.reward;
   announce(result.reward);
-  addXp(result.xp); // may add "Postup na Lv N!" after the reward
+  addXp(result.xp); // may add "Postup na N. úroveň!" after the reward
   const unlocked = unlockMessages(before, result.adv.defeated);
   for (const message of unlocked) showToast(message);
   if (unlocked.length > 0) mapRegion = null; // the map opens on the newest region
@@ -369,8 +494,9 @@ function clearSessionState(): void {
   queue = [];
   index = 0;
   revealed = false;
-  sessionStreak = 0;
-  sessionXp = 0;
+  resetScore();
+  round = [];
+  roundIndex = 0;
   mcChoices = [];
   mcAnswered = null;
   celebrate = null;
@@ -389,6 +515,10 @@ function setView(v: View): void {
     startStudy();
     return;
   }
+  if (v === "sentences" && round.length === 0) {
+    startSentences();
+    return;
+  }
   view = v;
   if (v === "adventure") refreshAdventure();
   render();
@@ -404,23 +534,28 @@ function header(): string {
       <div class="brand">Quest Spanish</div>
       <div class="stats">
         <span title="Dny v řadě">🔥 ${progress.streak}</span>
-        <span title="Herní úroveň">⭐ Lv ${level}</span>
+        <span title="Herní úroveň">⭐ ${level}. úroveň</span>
         <div class="xpbar"><div style="width:${pct}%"></div></div>
       </div>
     </header>`;
 }
 
 function nav(): string {
-  const items: [View, string][] = [
-    ["home", "Domů"],
-    ["study", "Učení"],
-    ["adventure", "Výprava"],
-    ["words", "Slova"],
-    ["achievements", "Odznaky"],
-    ["settings", "Nastavení"],
+  const items: [View, string, string][] = [
+    ["home", "🏠", "Domů"],
+    ["study", "🃏", "Slovíčka"],
+    ["sentences", "🧩", "Věty"],
+    ["adventure", "⚔️", "Výprava"],
+    ["more", "☰", "Více"],
   ];
+  // The screens under "Více" keep that tab marked.
+  const under: Partial<Record<View, View>> = { words: "more", achievements: "more", settings: "more", result: "home" };
+  const current = under[view] ?? view;
   return `<nav>${items
-    .map(([v, label]) => `<button data-view="${v}" class="${view === v ? "active" : ""}">${label}</button>`)
+    .map(
+      ([v, icon, label]) =>
+        `<button data-view="${v}" class="${current === v ? "active" : ""}" ${current === v ? `aria-current="page"` : ""}><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</button>`,
+    )
     .join("")}</nav>`;
 }
 
@@ -429,23 +564,138 @@ function homeView(): string {
   const reviews = due.filter((w) => progress.cards[w.id]).length;
   const goal = progress.dailyGoal || DEFAULT_DAILY_GOAL;
   const goalPct = Math.min(100, Math.round((xpToday() / goal) * 100));
+  const goalMet = xpToday() >= goal;
   const levelLines = LEVELS.map((level) => {
     const words = WORDS.filter((w) => w.level === level);
-    return `<p>${level}: zvládnuto ${words.filter(isMastered).length} z ${words.length}</p>`;
+    const learned = words.filter((w) => (progress.cards[w.id]?.reps ?? 0) >= 1).length;
+    return `
+      <div class="level-line"><span>${LEVEL_NAMES[level]}</span><span class="muted">${learned} z ${words.length}</span></div>
+      <div class="goal"><div style="width:${(learned / words.length) * 100}%"></div></div>`;
   }).join("");
   return `
-    <section class="card">
-      <h2>Dnes</h2>
-      <p>Dnešní lekce: ${Math.min(due.length, SESSION_SIZE)} slov, z toho k opakování ${Math.min(reviews, SESSION_SIZE)}.</p>
+    <section class="card today">
+      <h1><span lang="es">¡Hola${progress.name ? `, ${esc(progress.name)}` : ""}!</span></h1>
+      <p>${goalMet ? "Dnešní cíl je splněný. Paráda!" : "Stačí pár minut denně."}</p>
       <div class="goal"><div style="width:${goalPct}%"></div></div>
-      <p class="muted">${xpToday()} / ${goal} XP z denního cíle</p>
-      <button class="primary" data-action="start">Začít lekci</button>
+      <p>Dnes ${xpToday()} z ${goal} bodů</p>
+    </section>
+    <div class="modes">
+      ${modeButton("study", "🃏", "Slovíčka", studyLabel(Math.min(due.length, SESSION_SIZE), Math.min(reviews, SESSION_SIZE)))}
+      ${modeButton("sentences", "🧩", "Skládání vět", "Poskládej španělskou větu ze slov.")}
+      ${modeButton("adventure", "⚔️", "Výprava", "Porážej příšery správnými odpověďmi.")}
+    </div>
+    <section class="card">
+      <h2>Naučená slova</h2>
+      ${levelLines}
+    </section>`;
+}
+
+const LEVEL_NAMES: Record<Level, string> = { A1: "Začátečník (A1)", A2: "Mírně pokročilý (A2)", B1: "Pokročilý (B1)" };
+
+function studyLabel(total: number, reviews: number): string {
+  if (total === 0) return "Teď není co opakovat, vrať se později.";
+  return reviews > 0 ? `Dnešní kartičky: ${total}, k opakování ${reviews}.` : `Nové kartičky: ${total}.`;
+}
+
+function modeButton(target: View, icon: string, title: string, text: string): string {
+  return `<button class="mode" data-view="${target}">
+    <span class="mode-icon" aria-hidden="true">${icon}</span>
+    <span><strong>${title}</strong><span class="mode-text">${text}</span></span></button>`;
+}
+
+// First visit: a name and a level, in plain words.
+function welcomeView(): string {
+  const options: [Level, string, string][] = [
+    ["A1", "Začínám od nuly", "Pozdravy, čísla, jídlo, rodina."],
+    ["A2", "Něco už umím", "Základy znám, chci je rozšířit."],
+    ["B1", "Domluvím se", "Chci bohatší slovní zásobu."],
+  ];
+  return `
+    <section class="card today">
+      <h1 lang="es">¡Bienvenido!</h1>
+      <p>Vítej! Tady se budeš učit španělsky hrou: kartičky, skládání vět a souboje s příšerami.</p>
     </section>
     <section class="card">
-      <h2>Pokrok</h2>
-      ${levelLines}
-      <p class="muted">Zvládnuté slovo se vrací za 3 týdny a později. Nová slova začínají na úrovni ${progress.startLevel}, změníš to v Nastavení.</p>
+      <label>Jak ti máme říkat? (nemusíš vyplnit)
+        <input type="text" id="name" maxlength="${MAX_NAME_LENGTH}" autocomplete="given-name" value="${esc(progress.name)}" />
+      </label>
+      <h2>Kolik už umíš španělsky?</h2>
+      <div class="modes">${options
+        .map(
+          ([level, title, text]) =>
+            `<button class="mode" data-action="welcome" data-level="${level}"><span><strong>${title}</strong><span class="mode-text">${text}</span></span></button>`,
+        )
+        .join("")}</div>
+      <p class="muted">Úroveň jde kdykoli změnit v nastavení.</p>
     </section>`;
+}
+
+function resultView(): string {
+  const perfect = sessionAnswers > 0 && sessionCorrect === sessionAnswers;
+  const list = missed
+    .map((w) =>
+      resultOf === "study"
+        ? `<li><strong lang="es">${esc(w.spanish)}</strong><br />${esc(w.meaning)}</li>`
+        : `<li><strong lang="es">${esc(plainExample(w.example))}</strong><br />${esc(w.exampleMeaning)}</li>`,
+    )
+    .join("");
+  const again = resultOf === "study" ? "start" : "start-sentences";
+  return `
+    <section class="card center">
+      <h1 lang="es">${perfect ? "¡Perfecto!" : "¡Muy bien!"}</h1>
+      <p class="score">${sessionCorrect} z ${sessionAnswers} správně</p>
+      <p>+${sessionXp} bodů · 🔥 dní v řadě: ${progress.streak}</p>
+      <div class="actions">
+        <button class="primary" data-action="${again}">Ještě jednou</button>
+        <button data-view="home">Domů</button>
+      </div>
+    </section>
+    ${list ? `<section class="card"><h2>Na tohle se ještě podívej</h2><ul class="missed">${list}</ul></section>` : ""}`;
+}
+
+function sentencesView(): string {
+  const word = round[roundIndex];
+  if (!word) return "";
+  const right = sentenceChecked && sentenceIsRight();
+  const answerClass = sentenceChecked ? (right ? " correct" : " wrong") : "";
+  const placed = picked
+    .map((t) => `<button class="tile" data-action="unpick" data-tile="${t}" ${sentenceChecked ? "disabled" : ""}>${esc(tiles[t])}</button>`)
+    .join("");
+  // A used tile stays in its place, only invisible, so the others don't jump around.
+  const bank = tiles
+    .map((text, t) => `<button class="tile${picked.includes(t) ? " used" : ""}" data-action="pick" data-tile="${t}" ${picked.includes(t) ? "disabled" : ""}>${esc(text)}</button>`)
+    .join("");
+  const sentence = plainExample(word.example);
+  const feedback = `
+    <p class="verdict ${right ? "good" : "bad"}">${right ? "¡Muy bien! Správně." : "Skoro! Naše věta zní:"}</p>
+    <p class="sentence" lang="es">${esc(sentence)}</p>
+    <p class="muted">${esc(word.spanish)} = ${esc(word.meaning)}</p>
+    ${speakButton(sentence)}
+    <div><button class="primary" data-action="next-sentence">Další</button></div>`;
+  return `
+    ${progressLine(roundIndex, round.length)}
+    <section class="card center">
+      <p class="muted">Přelož do španělštiny. Klepej na slova ve správném pořadí.</p>
+      <div class="prompt-meaning">${esc(word.exampleMeaning)}</div>
+      <div class="answer-row${answerClass}" lang="es">${placed}</div>
+      ${sentenceChecked ? feedback : `<div class="tiles" lang="es">${bank}</div>`}
+    </section>`;
+}
+
+function progressLine(done: number, total: number): string {
+  return `
+    <div class="lesson-bar">
+      <div class="goal"><div style="width:${(done / total) * 100}%"></div></div>
+      <span class="muted">${done + 1} z ${total}</span>
+    </div>`;
+}
+
+function moreView(): string {
+  return `<div class="modes">
+    ${modeButton("words", "📖", "Slovník", "Všechna slova a jak ti jdou.")}
+    ${modeButton("achievements", "🏅", "Odznaky", "Co už máš a co tě čeká.")}
+    ${modeButton("settings", "⚙️", "Nastavení", "Jméno, úroveň, zvuk a záloha.")}
+  </div>`;
 }
 
 // The sentence with the form of the word marked in it.
@@ -471,7 +721,7 @@ function studyView(): string {
       <button data-view="home">Zpět</button></section>`;
   }
   const word = queue[index];
-  const progressLine = `<p class="muted">Karta ${index + 1} z ${queue.length} · XP v lekci ${sessionXp}</p>`;
+  const position = progressLine(index, queue.length);
 
   if (isMultipleChoice()) {
     const options = mcChoices
@@ -485,38 +735,41 @@ function studyView(): string {
       })
       .join("");
     return `
-      ${progressLine}
+      ${position}
       <section class="card center">
         <div class="headword" lang="es">${esc(word.spanish)}</div>
         ${speakButton(word.spanish)}
         <p class="muted">Co to znamená?</p>
         <div class="choices">${options}</div>
-        ${mcAnswered ? `${exampleBlock(word)}<button class="primary" data-action="next">Další</button>` : ""}
+        ${mcAnswered ? `${exampleBlock(word)}${speakButton(plainExample(word.example))}<div><button class="primary" data-action="next">Další</button></div>` : ""}
       </section>`;
   }
 
   if (!revealed) {
     return `
-      ${progressLine}
+      ${position}
       <section class="card center">
         <div class="headword" lang="es">${esc(word.spanish)}</div>
         ${speakButton(word.spanish)}
-        <div><button class="primary" data-action="reveal">Ukázat odpověď</button></div>
+        <p class="muted">Víš, co to znamená? Zkus si odpovědět a pak otoč kartičku.</p>
+        <div><button class="primary" data-action="reveal">Otočit kartičku</button></div>
       </section>`;
   }
 
   return `
-    ${progressLine}
+    ${position}
     <section class="card center">
       <div class="headword" lang="es">${esc(word.spanish)}</div>
       ${speakButton(word.spanish)}
       <div class="meaning">${esc(word.meaning)}</div>
       ${exampleBlock(word)}
+      ${speakButton(plainExample(word.example))}
+      <p class="muted">Jak ti to šlo?</p>
       <div class="ratings">
-        <button data-action="rate" data-rating="again">Znovu</button>
-        <button data-action="rate" data-rating="hard">Těžké</button>
-        <button data-action="rate" data-rating="good">Dobré</button>
-        <button data-action="rate" data-rating="easy">Snadné</button>
+        <button data-action="rate" data-rating="again">Nevím</button>
+        <button data-action="rate" data-rating="hard">Těžce</button>
+        <button data-action="rate" data-rating="good">Dobře</button>
+        <button data-action="rate" data-rating="easy">Snadno</button>
       </div>
     </section>`;
 }
@@ -611,7 +864,7 @@ function monsterCard(m: Monster): string {
   const open = isMonsterUnlocked(m, adv.defeated);
   const reward = beaten
     ? `odměna vybrána · +${practiceGold(m)} zlata za cvičný souboj`
-    : `+${m.xp} XP a +${m.gold} zlata za první výhru${m.boss ? " a k tomu předmět" : ""}`;
+    : `+${m.xp} bodů a +${m.gold} zlata za první výhru${m.boss ? " a k tomu předmět" : ""}`;
   const button = open
     ? `<button class="primary" data-action="fight" data-id="${m.id}" ${adv.hp <= 0 ? "disabled" : ""}>${beaten ? "Cvičný souboj" : "Bojovat"}</button>`
     : `<p class="muted">🔒 Nejdřív poraž ostatní soupeře v tomto kraji.</p>`;
@@ -756,7 +1009,13 @@ function settingsView(): string {
   return `
     <section class="card">
       <h2>Nastavení</h2>
-      <label>Denní cíl XP
+      <label>Jméno
+        <input type="text" id="name" maxlength="${MAX_NAME_LENGTH}" value="${esc(progress.name)}" />
+      </label>
+      <label class="check"><input type="checkbox" id="auto-speak" ${progress.autoSpeak ? "checked" : ""} />
+        Číst španělštinu nahlas automaticky</label>
+      ${canSpeak() ? "" : `<p class="muted">V tomto prohlížeči jsme nenašli španělský hlas, takže zatím nic neuslyšíš.</p>`}
+      <label>Denní cíl v bodech
         <input type="number" min="5" max="200" id="goal" value="${progress.dailyGoal}" />
       </label>
       <button data-action="save-goal">Uložit cíl</button>
@@ -767,6 +1026,14 @@ function settingsView(): string {
         <select id="start-level">${levelOptions}</select>
       </label>
       <p class="muted">Když umíš A1, vyber A2. Slova, která ses už učil, se opakují dál.</p>
+    </section>
+    <section class="card">
+      <h2>Záloha</h2>
+      <p class="muted">Postup je uložený jen v tomto prohlížeči. Zálohou ho přeneseš do jiného telefonu nebo počítače.</p>
+      <div class="actions">
+        <button data-action="backup">Stáhnout zálohu</button>
+        <label class="file">Nahrát zálohu<input type="file" id="restore" accept=".json,application/json" /></label>
+      </div>
     </section>
     <section class="card">
       <h2>Vymazání</h2>
@@ -792,9 +1059,20 @@ function celebrationBanner(): string {
   return celebrate ? `<div class="toast" aria-hidden="true">${esc(celebrate)}</div>` : "";
 }
 
+let shownView: View | null = null;
+
 function render(): void {
+  if (shownView !== view) window.scrollTo(0, 0); // a new screen starts at the top
+  shownView = view;
+  if (!progress.welcomed) {
+    app.innerHTML = `<header class="top"><div class="brand">Quest Spanish</div></header><main>${welcomeView()}</main>`;
+    return;
+  }
   const body = {
     home: homeView,
+    sentences: sentencesView,
+    result: resultView,
+    more: moreView,
     study: studyView,
     adventure: adventureView,
     words: wordsView,
@@ -828,9 +1106,33 @@ app.addEventListener("click", (event) => {
     case "start":
       startStudy();
       break;
+    case "welcome":
+      progress.name = cleanName((document.getElementById("name") as HTMLInputElement).value);
+      progress.startLevel = target.dataset.level as Level;
+      progress.welcomed = true;
+      persist();
+      keepStorage();
+      render();
+      break;
+    case "start-sentences":
+      startSentences();
+      break;
+    case "pick":
+      pickTile(Number(target.dataset.tile));
+      break;
+    case "unpick":
+      unpickTile(Number(target.dataset.tile));
+      break;
+    case "next-sentence":
+      nextSentence();
+      break;
+    case "backup":
+      downloadBackup();
+      break;
     case "reveal":
       revealed = true;
       render();
+      autoSpeak(plainExample(queue[index].example));
       break;
     case "speak":
       speak(target.dataset.text!);
@@ -888,8 +1190,44 @@ app.addEventListener("click", (event) => {
   }
 });
 
+// Saves the progress as a file the player can move to another device.
+function downloadBackup(): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(progress)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `quest-spanish-${today()}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function restoreBackup(file: File): Promise<void> {
+  const restored = parseBackup(await file.text());
+  if (!restored) {
+    showToast("Tohle není záloha z Quest Spanish.");
+  } else if (confirm("Nahradit postup v tomto prohlížeči zálohou?")) {
+    clearSessionState();
+    progress = restored;
+    persist();
+    view = "home";
+    showToast("Záloha je nahraná.");
+  }
+  render();
+}
+
 app.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
+  if (target.id === "name" && progress.welcomed) {
+    progress.name = cleanName((target as HTMLInputElement).value);
+    persist();
+  }
+  if (target.id === "auto-speak") {
+    progress.autoSpeak = (target as HTMLInputElement).checked;
+    persist();
+  }
+  if (target.id === "restore") {
+    const file = (target as HTMLInputElement).files?.[0];
+    if (file) void restoreBackup(file);
+  }
   if (target.id !== "start-level") return;
   progress.startLevel = (target as HTMLSelectElement).value as Level;
   queue = []; // a session already built would keep the old start level
@@ -898,5 +1236,8 @@ app.addEventListener("change", (event) => {
   render();
 });
 
-onVoicesReady(render);
+// Skipped on screens with a text field: a redraw would delete what is being typed.
+onVoicesReady(() => {
+  if (progress.welcomed && view !== "settings") render();
+});
 render();

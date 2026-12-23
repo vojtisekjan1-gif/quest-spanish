@@ -282,14 +282,14 @@ export function settleBattle(
 
   const firstWin = { ...base, gold: adv.gold + monster.gold, defeated: [...adv.defeated, monster.id] };
   if (!monster.boss) {
-    return { adv: firstWin, xp: monster.xp, reward: `Vítězství! +${monster.xp} XP a +${monster.gold} zlata.` };
+    return { adv: firstWin, xp: monster.xp, reward: `Vítězství! +${monster.xp} bodů a +${monster.gold} zlata.` };
   }
 
   const item = randomItem(rng);
   return {
     adv: { ...firstWin, items: { ...adv.items, [item]: adv.items[item] + 1 } },
     xp: monster.xp,
-    reward: `Boss poražen! +${monster.xp} XP, +${monster.gold} zlata a předmět: ${ITEM_NAMES[item]}.`,
+    reward: `Boss poražen! +${monster.xp} bodů, +${monster.gold} zlata a předmět: ${ITEM_NAMES[item]}.`,
   };
 }
 

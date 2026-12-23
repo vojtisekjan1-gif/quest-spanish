@@ -25,9 +25,10 @@ export function dueStudyWords(
   });
 }
 
-// New words in the order they should be learned: A1 first, random within a level.
-function freshWordsInOrder(fresh: Word[], random: () => number): Word[] {
-  return LEVELS.flatMap((level) => shuffle(fresh.filter((w) => w.level === level), random));
+// New words in the order they should be learned: A1 first, and within a level in the order
+// of the word list, which starts with greetings and pronouns and goes topic by topic.
+function freshWordsInOrder(fresh: Word[]): Word[] {
+  return LEVELS.flatMap((level) => fresh.filter((w) => w.level === level));
 }
 
 // Picks the words for one session. Due reviews go in first, the ones that have waited
@@ -45,7 +46,7 @@ export function buildStudyQueue(
 ): Word[] {
   const due = dueStudyWords(words, cards, now, fromLevel);
   const reviews = due.filter((w) => cards[w.id]).sort((a, b) => cards[a.id].due - cards[b.id].due);
-  const fresh = freshWordsInOrder(due.filter((w) => !cards[w.id]), random);
+  const fresh = freshWordsInOrder(due.filter((w) => !cards[w.id]));
   // Shuffle so reviews and new words are mixed within the session.
   return shuffle([...reviews, ...fresh].slice(0, size), random);
 }

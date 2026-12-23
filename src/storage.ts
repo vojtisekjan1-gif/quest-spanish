@@ -11,6 +11,9 @@ const SCHEMA_VERSION = 1;
 
 export interface Progress {
   version: number;
+  name: string; // what the app calls the player; may be empty
+  welcomed: boolean; // the welcome screen was finished
+  autoSpeak: boolean; // read Spanish aloud without pressing the button
   xp: number;
   streak: number;
   lastDay: string | null;
@@ -25,6 +28,9 @@ export interface Progress {
 export function emptyProgress(): Progress {
   return {
     version: SCHEMA_VERSION,
+    name: "",
+    welcomed: false,
+    autoSpeak: true,
     xp: 0,
     streak: 0,
     lastDay: null,
@@ -35,6 +41,12 @@ export function emptyProgress(): Progress {
     badges: [],
     adventure: emptyAdventure(),
   };
+}
+
+export const MAX_NAME_LENGTH = 30;
+
+export function cleanName(name: string): string {
+  return name.trim().slice(0, MAX_NAME_LENGTH);
 }
 
 function finiteNumber(value: unknown, fallback: number): number {
@@ -76,6 +88,10 @@ export function sanitizeProgress(saved: Partial<Progress>): Progress {
   const goal = Math.round(finiteNumber(saved.dailyGoal, DEFAULT_DAILY_GOAL));
   return {
     version: SCHEMA_VERSION,
+    name: typeof saved.name === "string" ? cleanName(saved.name) : "",
+    // Progress saved before the welcome screen existed belongs to someone who knows the app.
+    welcomed: saved.welcomed !== false,
+    autoSpeak: saved.autoSpeak !== false,
     xp: Math.max(0, finiteNumber(saved.xp, 0)),
     streak: Math.max(0, finiteNumber(saved.streak, 0)),
     lastDay: typeof saved.lastDay === "string" ? saved.lastDay : null,
@@ -109,6 +125,26 @@ export function saveProgress(progress: Progress): void {
     localStorage.setItem(KEY, JSON.stringify(progress));
   } catch {
     // Storage unavailable: progress lasts only for this page visit.
+  }
+}
+
+// Reads a backup file made from saved progress. Returns null when it is not one.
+export function parseBackup(text: string): Progress | null {
+  try {
+    const parsed = JSON.parse(text) as Partial<Progress> | null;
+    if (parsed?.version !== SCHEMA_VERSION || typeof parsed.cards !== "object") return null;
+    return sanitizeProgress(parsed);
+  } catch {
+    return null;
+  }
+}
+
+// Asks the browser not to clear the saved progress when the device runs low on space.
+export function keepStorage(): void {
+  try {
+    void navigator.storage?.persist?.().catch(() => undefined);
+  } catch {
+    // Not supported: the progress is saved as before.
   }
 }
 

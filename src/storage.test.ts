@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_HP, emptyAdventure } from "./adventure";
-import { loadProgress, resetProgress, sanitizeProgress, saveProgress, emptyProgress } from "./storage";
+import { DEFAULT_DAILY_GOAL } from "./gamification";
+import { loadProgress, parseBackup, resetProgress, sanitizeProgress, saveProgress, emptyProgress } from "./storage";
 
 // Tests run in Node, which has no localStorage, so we provide a stand-in.
 type FakeStorage = {
@@ -94,7 +95,7 @@ describe("sanitizeProgress", () => {
   });
 
   it("resets a daily goal outside the allowed range and rounds decimals", () => {
-    expect(sanitizeProgress({ dailyGoal: 9999 } as never).dailyGoal).toBe(20);
+    expect(sanitizeProgress({ dailyGoal: 9999 } as never).dailyGoal).toBe(DEFAULT_DAILY_GOAL);
     expect(sanitizeProgress({ dailyGoal: 30 } as never).dailyGoal).toBe(30);
     expect(sanitizeProgress({ dailyGoal: 20.6 } as never).dailyGoal).toBe(21);
   });
@@ -138,5 +139,30 @@ describe("saving and resetting", () => {
       },
     });
     expect(resetProgress()).toEqual(emptyProgress());
+  });
+});
+
+describe("player settings", () => {
+  it("skips the welcome screen for progress saved before it existed", () => {
+    expect(sanitizeProgress({ xp: 50 }).welcomed).toBe(true);
+    expect(emptyProgress().welcomed).toBe(false);
+  });
+
+  it("trims the name and replaces a broken one", () => {
+    expect(sanitizeProgress({ name: "  Petr " }).name).toBe("Petr");
+    expect(sanitizeProgress({ name: 5 } as never).name).toBe("");
+  });
+});
+
+describe("parseBackup", () => {
+  it("reads back saved progress", () => {
+    const saved = { ...emptyProgress(), xp: 120, name: "Petr", welcomed: true };
+    expect(parseBackup(JSON.stringify(saved))).toEqual(saved);
+  });
+
+  it("refuses anything else", () => {
+    for (const text of ["", "null", "[]", "{}", '{"version":1}', '{"version":99,"cards":{}}']) {
+      expect(parseBackup(text), text).toBeNull();
+    }
   });
 });

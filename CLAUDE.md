@@ -31,6 +31,7 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - `src/storage.ts`: localStorage wrapper, key `quest-spanish-v1`, schema version 1, shape checks
 - `src/adventure.ts`: HP, items, abilities, gold, shop and battle rules (pure, tested)
 - `src/world.ts`: regions, monsters and unlock rules (pure, tested)
+- `src/sentences.ts`: "build the sentence" rounds: word tiles, order check, choice of sentences (pure, tested)
 - `src/questions.ts`: multiple-choice question types (pure, tested)
 - `src/speech.ts`: reads Spanish words aloud with the browser's voices; the 🔊 button shows only when the device has a Spanish voice
 - `src/art.ts`: SVG art for monsters, hero, items and map regions
@@ -45,6 +46,16 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - Abilities: fierce (a miss costs 2 HP), armored (absorbs the first hit), regen (heals 1 when you miss), confusing (six answer options instead of four). A shield blocks the whole miss, including regen.
 - HP refills daily. Gold, shop and items work as in HSK Quest. Monster ids are saved in `defeated`: never rename or reuse one.
 
+## Made for a beginner who is not technical (23. 12. 2026)
+- The app is for the owner's father. Keep the text large, the buttons at least 48px high and the words plain (points are "body", not XP).
+- First visit: a welcome screen asks for a name and a level (`welcomed`, `name`, `startLevel`). Progress saved before it existed skips it.
+- The menu has five tabs. Slovník, Odznaky and Nastavení are under "Více".
+- A word missed in a lesson comes back once at the end of it. A lesson or a sentence round ends on a result screen with what was missed.
+- New words come in the order of the word list, not at random, so the first lesson starts with greetings.
+- Build the sentence: 3 to 8 words, checked when the last tile is placed. Another word order can also be right in Spanish, so a miss says "Naše věta zní", never "špatně". It gives points and counts for the streak, but does not change when a word is due.
+- Spanish is read aloud automatically where the device has a Spanish voice (`autoSpeak`, off switch in Nastavení).
+- Backup: Nastavení can download the progress as a file and load it on another device.
+
 ## Conventions
 - Keep scheduling, gamification and combat logic pure and covered by tests. UI code only calls into them.
 - Every localStorage access goes through `storage.ts` and is wrapped in try/catch.
@@ -53,7 +64,7 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - Keep the code readable for a beginner: short functions, clear names, a comment where the reason isn't obvious.
 - The user is not a programmer: explain technical things simply, in Czech.
 
-## State (2. 11. 2026)
+## State of the first version (2. 11. 2026)
 - This is a standalone project with its own git repository and its own GitHub repository (`vojtisekjan1-gif/quest-spanish`). It is deployed to GitHub Pages by `.github/workflows/deploy.yml` on every push to `main`.
 - Done and checked: `npm test` (169 tests), `check-data --strict`, `build`, a click-through in the browser (study session, multiple choice, level-up, reload keeps progress, all four question types, hint on six options, a lost and a won battle, start level change, `lang` attributes, 375px layout).
 - A reviewer (an agent with the jarmil rules) read the code and all 1527 entries on 30. 10. and found problems in the code and in the data. The important ones were fixed on 2. 11.: wrong options that share a meaning, gap questions with several fitting words, a lost-HP display of -1, oldest reviews not first, start-level change not rebuilding the session, missing `lang="es"`, the Android voice name, import losing ids, 41 wrong or odd entries corrected (el menú, tolerar, el huevo and others), and 9 entries deleted (loose phrases such as "cenar fuera", and "tranquilamente").

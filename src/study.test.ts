@@ -50,15 +50,15 @@ describe("a backlog of reviews", () => {
   });
 });
 
-describe("random order", () => {
+describe("session order", () => {
   const many = Array.from({ length: 30 }, (_, i) => word(`w${String(i).padStart(2, "0")}`));
   // Always picking 0 moves each word to the front in turn, so the order is no longer alphabetical.
   const alwaysZero = () => 0;
 
-  it("does not take the first words alphabetically", () => {
+  it("takes new words in list order, so greetings come first", () => {
     const queue = buildStudyQueue(many, {}, NOW, SESSION_SIZE, alwaysZero);
     const firstTen = many.slice(0, SESSION_SIZE).map((w) => w.id);
-    expect(queue.map((w) => w.id).sort()).not.toEqual(firstTen);
+    expect(queue.map((w) => w.id).sort()).toEqual(firstTen);
   });
 
   it("puts due reviews in the session before new words", () => {

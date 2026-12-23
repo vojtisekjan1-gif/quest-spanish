@@ -3,7 +3,7 @@
 import type { Rating } from "./srs";
 
 export const XP_PER_CORRECT = 10;
-export const DEFAULT_DAILY_GOAL = 20;
+export const DEFAULT_DAILY_GOAL = 100; // about one lesson
 
 // XP earned for one answer. Streaks inside a session add a small bonus,
 // capped so long sessions don't break the balance.
