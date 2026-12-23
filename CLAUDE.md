@@ -32,6 +32,7 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - `src/adventure.ts`: HP, items, abilities, gold, shop and battle rules (pure, tested)
 - `src/world.ts`: regions, monsters and unlock rules (pure, tested)
 - `src/sentences.ts`: "build the sentence" rounds: word tiles, order check, choice of sentences (pure, tested)
+- `src/exercises.ts`: which exercise a lesson uses for each word, and repeats inside a lesson (pure, tested)
 - `src/session.ts`: a lesson or sentence round in progress, and saving it (pure, tested)
 - `src/gift.ts`: the sentences about Pavel and the Christmas greeting dates (pure, tested)
 - `src/questions.ts`: multiple-choice question types (pure, tested)
@@ -52,12 +53,13 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - The app is for the owner's father. Keep the text large, the buttons at least 48px high and the words plain (points are "body", not XP).
 - First visit: a welcome screen asks for a name and a level (`welcomed`, `name`, `startLevel`). Progress saved before it existed skips it.
 - The menu has five tabs. Slovník, Odznaky and Nastavení are under "Více".
-- A word missed in a lesson comes back once at the end of it. A lesson or a sentence round ends on a result screen with what was missed.
+- A lesson first introduces a new word with its meaning (nothing to answer), then asks about it at the end. Practice takes turns: Spanish to Czech (flashcard, options, listening) and Czech to Spanish (flashcard, options, gap in a sentence). Before the answer to a Czech to Spanish exercise, never show or read out the Spanish.
+- A word missed in a lesson comes back later in it, at most three times in all. A second right answer on the same day does not change when the word is due. A lesson or a sentence round ends on a result screen with what was missed.
 - New words come in the order of the word list, not at random, so the first lesson starts with greetings.
 - Build the sentence: 3 to 8 words, checked when the last tile is placed. Another word order can also be right in Spanish, so a miss says "Naše věta zní", never "špatně". It gives points and counts for the streak, but does not change when a word is due.
 - Spanish is read aloud automatically where the device has a Spanish voice (`autoSpeak`, off switch in Nastavení).
 - Closing the app loses nothing: an unfinished lesson, sentence round and battle are saved after every answer (`lesson`, `sentences`, `fight` in the saved progress). Home shows "Pokračuj…" with a yellow border for each of them.
-- Pavel is almost a beginner, so it starts easy: at most 6 new words in a lesson, a new word is never a multiple choice first, sentences have at most 5 words until 60 words are studied, and battles ask studied words first.
+- Pavel is almost a beginner, so it starts easy: at most 6 new words in a lesson, sentences have at most 5 words until 60 words are studied, and battles ask studied words first.
 - It is a Christmas present: the welcome screen says so, and the third sentence of every round is about Pavel (`src/gift.ts`). The site is public, so nothing personal beyond his first name.
 - Backup: Nastavení can download the progress as a file and load it on another device.
 

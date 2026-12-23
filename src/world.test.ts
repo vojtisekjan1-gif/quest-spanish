@@ -38,7 +38,7 @@ describe("world data", () => {
   it("makes each region at least as hard as the one before it", () => {
     for (let i = 1; i < REGIONS.length; i++) {
       expect(LEVELS.indexOf(REGIONS[i].level)).toBeGreaterThanOrEqual(LEVELS.indexOf(REGIONS[i - 1].level));
-      expect(REGIONS[i].questionTypes.length).toBeGreaterThan(REGIONS[i - 1].questionTypes.length);
+      expect(REGIONS[i].questionTypes.length).toBeGreaterThanOrEqual(REGIONS[i - 1].questionTypes.length);
     }
   });
 

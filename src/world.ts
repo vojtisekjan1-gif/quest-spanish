@@ -55,8 +55,8 @@ export const MONSTERS: Monster[] = [
 
 // In unlock order. Each region opens once the boss of the one before it is defeated.
 export const REGIONS: Region[] = [
-  { id: "village", name: "Bílá vesnice", level: "A1", questionTypes: ["meaning"], monsterIds: ["slime", "wolf"], bossId: "bull" },
-  { id: "grove", name: "Olivový háj", level: "A2", questionTypes: ["meaning", "spanish"], monsterIds: ["fox", "turtle"], bossId: "tarasca" },
+  { id: "village", name: "Bílá vesnice", level: "A1", questionTypes: ["meaning", "spanish"], monsterIds: ["slime", "wolf"], bossId: "bull" },
+  { id: "grove", name: "Olivový háj", level: "A2", questionTypes: ["meaning", "spanish", "context"], monsterIds: ["fox", "turtle"], bossId: "tarasca" },
   { id: "sierra", name: "Sierra Nevada", level: "B1", questionTypes: ["meaning", "spanish", "context"], monsterIds: ["stork", "bat"], bossId: "dragon" },
   { id: "alhambra", name: "Alhambra", level: "B1", questionTypes: ["meaning", "spanish", "context", "blank"], monsterIds: ["guard", "mirror"], bossId: "sultan" },
 ];

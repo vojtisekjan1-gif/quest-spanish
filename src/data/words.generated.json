@@ -10,10 +10,10 @@
  {
   "id": "a1-0002",
   "spanish": "adiós",
-  "meaning": "nashledanou, sbohem",
+  "meaning": "sbohem, na shledanou",
   "level": "A1",
   "example": "[Adiós], hasta mañana.",
-  "exampleMeaning": "Nashledanou, zítra na viděnou."
+  "exampleMeaning": "Na shledanou, zítra na viděnou."
  },
  {
   "id": "a1-0003",
@@ -218,7 +218,7 @@
  {
   "id": "a1-0028",
   "spanish": "la niña",
-  "meaning": "holčička",
+  "meaning": "holčička, holka",
   "level": "A1",
   "example": "La [niña] tiene seis años.",
   "exampleMeaning": "Holčičce je šest let."
@@ -226,7 +226,7 @@
  {
   "id": "a1-0029",
   "spanish": "el chico",
-  "meaning": "kluk, mladík",
+  "meaning": "kluk, chlapec",
   "level": "A1",
   "example": "Ese [chico] es muy alto.",
   "exampleMeaning": "Ten kluk je velmi vysoký."
@@ -234,7 +234,7 @@
  {
   "id": "a1-0030",
   "spanish": "la chica",
-  "meaning": "dívka",
+  "meaning": "dívka, holka",
   "level": "A1",
   "example": "La [chica] habla tres idiomas.",
   "exampleMeaning": "Ta dívka mluví třemi jazyky."
@@ -1052,8 +1052,8 @@
   "spanish": "seis",
   "meaning": "šest",
   "level": "A1",
-  "example": "Vivo en el piso [seis].",
-  "exampleMeaning": "Bydlím v šestém patře."
+  "example": "Tengo [seis] primos.",
+  "exampleMeaning": "Mám šest bratranců."
  },
  {
   "id": "a1-0133",

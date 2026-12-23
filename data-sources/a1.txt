@@ -2,7 +2,7 @@
 
 # Pozdravy a zdvořilost
 hola|ahoj|[Hola], me llamo Ana.|Ahoj, jmenuji se Ana.
-adiós|nashledanou, sbohem|[Adiós], hasta mañana.|Nashledanou, zítra na viděnou.
+adiós|sbohem, na shledanou|[Adiós], hasta mañana.|Na shledanou, zítra na viděnou.
 buenos días|dobré ráno, dobrý den|[Buenos días], señor García.|Dobrý den, pane Garcío.
 buenas tardes|dobré odpoledne|[Buenas tardes], ¿cómo está usted?|Dobré odpoledne, jak se máte?
 buenas noches|dobrý večer, dobrou noc|[Buenas noches], que duermas bien.|Dobrou noc, dobře se vyspi.
@@ -30,9 +30,9 @@ ustedes|vy (zdvořile, více lidí)|¿[Ustedes] quieren algo más?|Přejete si j
 el hombre|muž, člověk|Ese [hombre] es mi padre.|Ten muž je můj otec.
 la mujer|žena|La [mujer] lee un libro.|Žena čte knihu.
 el niño|dítě, chlapec|El [niño] juega en el parque.|Chlapec si hraje v parku.
-la niña|holčička|La [niña] tiene seis años.|Holčičce je šest let.
-el chico|kluk, mladík|Ese [chico] es muy alto.|Ten kluk je velmi vysoký.
-la chica|dívka|La [chica] habla tres idiomas.|Ta dívka mluví třemi jazyky.
+la niña|holčička, holka|La [niña] tiene seis años.|Holčičce je šest let.
+el chico|kluk, chlapec|Ese [chico] es muy alto.|Ten kluk je velmi vysoký.
+la chica|dívka, holka|La [chica] habla tres idiomas.|Ta dívka mluví třemi jazyky.
 el señor|pán|El [señor] Pérez es mi profesor.|Pan Pérez je můj učitel.
 la señora|paní|La [señora] López vive aquí.|Paní Lópezová tady bydlí.
 el amigo|přítel, kamarád|Mi [amigo] se llama Pablo.|Můj kamarád se jmenuje Pablo.
@@ -140,7 +140,7 @@ dos|dva|Tengo [dos] gatos.|Mám dvě kočky.
 tres|tři|Somos [tres] en casa.|Doma jsme tři.
 cuatro|čtyři|La mesa tiene [cuatro] patas.|Stůl má čtyři nohy.
 cinco|pět|Mi hijo tiene [cinco] años.|Mému synovi je pět let.
-seis|šest|Vivo en el piso [seis].|Bydlím v šestém patře.
+seis|šest|Tengo [seis] primos.|Mám šest bratranců.
 siete|sedm|La semana tiene [siete] días.|Týden má sedm dní.
 ocho|osm|Trabajo [ocho] horas al día.|Pracuji osm hodin denně.
 nueve|devět|El museo abre a las [nueve].|Muzeum otevírá v devět.

@@ -171,6 +171,8 @@ nav button.active { color: var(--accent); font-weight: 600; }
   background: var(--sun); color: #16233a; font-weight: 600;
 }
 
+.listen { font-size: 1.3rem; padding: 18px 28px; border: 2px solid var(--accent); }
+
 /* Settings */
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .center .actions { justify-content: center; }

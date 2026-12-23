@@ -1,6 +1,15 @@
 import "./style.css";
 import { LEVELS, WORDS, exampleParts, plainExample, type Level, type Word } from "./data/words";
-import { newCard, review, type CardState, type Rating } from "./srs";
+import {
+  asksForSpanish,
+  pickExercise,
+  planLesson,
+  repeatLater,
+  reviewInLesson,
+  skipRepeats,
+  type Exercise,
+} from "./exercises";
+import { newCard, type CardState, type Rating } from "./srs";
 import { NEW_PER_SESSION, SESSION_SIZE, battleWords, buildStudyQueue, dueStudyWords } from "./study";
 import {
   BADGES,
@@ -85,8 +94,9 @@ let progress: Progress = initial;
 let view: View = "home";
 let lesson: Session | null = null; // flashcards in progress
 let revealed = false;
-let mcChoices: Choice[] = [];
-let mcAnswered: string | null = null; // word id of the chosen option
+let exercise: Exercise = "card"; // what the lesson does with the word on screen
+let lessonQuestion: Question | null = null; // for the exercises with answer options
+let lessonChoice: string | null = null; // word id of the chosen option
 let celebrate: string | null = null;
 
 let result: { session: Session; kind: "study" | "sentences" } | null = null; // for the result screen
@@ -174,10 +184,6 @@ function addXp(amount: number): void {
   if (after > before) showToast(`Postup na ${after}. úroveň!`);
 }
 
-function cardStateFor(word: Word): CardState {
-  return progress.cards[word.id] ?? newCard(Date.now());
-}
-
 function isMastered(word: Word): boolean {
   return (progress.cards[word.id]?.interval ?? 0) >= 21;
 }
@@ -206,9 +212,9 @@ function refreshBadges(): void {
 
 function startStudy(): void {
   const words = buildStudyQueue(WORDS, progress.cards, Date.now(), SESSION_SIZE, Math.random, progress.startLevel);
-  lesson = words.length > 0 ? newSession(words) : null;
+  lesson = words.length > 0 ? newSession(planLesson(words, progress.cards)) : null;
   revealed = false;
-  prepareChoices();
+  prepareExercise();
   persist();
   view = "study";
   render();
@@ -227,12 +233,9 @@ function autoSpeak(text: string): void {
 
 function speakCard(): void {
   const word = currentCard();
-  if (word) autoSpeak(word.spanish);
-}
-
-// A word missed for the first time comes back once more at the end of the lesson.
-function repeatIfMissed(session: Session, word: Word, correct: boolean): void {
-  if (!correct && !session.missed.includes(word)) session.words.push(word);
+  if (!word) return;
+  if (exercise === "listen") speak(word.spanish); // the word is the question, so the setting does not apply
+  else if (!asksForSpanish(exercise)) autoSpeak(word.spanish);
 }
 
 // Adds one answer to the score of a lesson or a sentence round. The answer that
@@ -255,47 +258,59 @@ function countDay(): void {
   refreshBadges();
 }
 
-// A new word is first shown as a flashcard, because nobody can pick the meaning of a word
-// they have never seen. Later every third card is multiple choice, and so is a missed word
-// that comes back at the end of the lesson.
-function isMultipleChoice(): boolean {
+// Chooses the exercise for the word on screen, with answer options if it needs them.
+function prepareExercise(): void {
+  lessonQuestion = null;
+  lessonChoice = null;
   const word = currentCard();
-  if (!lesson || !word || !progress.cards[word.id]) return false;
-  if (lesson.index % 3 !== 2 && !lesson.words.slice(0, lesson.index).includes(word)) return false;
-  // Multiple choice needs at least four different meanings at this level.
-  const meanings = new Set(WORDS.filter((w) => w.level === word.level).map((w) => w.meaning));
-  return meanings.size >= 4;
+  if (!lesson || !word) return;
+  exercise = pickExercise(lesson, progress.cards, canSpeak());
+  if (exercise === "intro" || exercise === "card" || exercise === "reverse") return;
+  const type = exercise === "listen" ? "meaning" : exercise;
+  lessonQuestion = makeQuestion(type, word, WORDS.filter((w) => w.level === word.level));
 }
 
-function prepareChoices(): void {
-  mcAnswered = null;
-  const word = currentCard();
-  if (!word || !isMultipleChoice()) return;
-  mcChoices = makeQuestion("meaning", word, WORDS.filter((w) => w.level === word.level)).choices;
+// The player has read a new word. It is asked about later in the lesson.
+function finishIntro(): void {
+  if (!lesson) return;
+  repeatLater(lesson);
+  lesson.answered = true;
+  persist();
+  afterAnswer();
+}
+
+function alreadyKnown(): void {
+  if (!lesson) return;
+  skipRepeats(lesson);
+  rate("easy");
+}
+
+// Saves how well the word went and counts the answer.
+function scoreWord(session: Session, word: Word, rating: Rating, gained: number): void {
+  const correct = rating !== "again";
+  progress.cards[word.id] = reviewInLesson(progress.cards[word.id], newCard(Date.now()), rating, Date.now());
+  if (!correct) repeatLater(session);
+  countAnswer(session, word, correct, gained);
 }
 
 function rate(rating: Rating): void {
   const word = currentCard();
   if (!lesson || !word) return;
-  progress.cards[word.id] = review(cardStateFor(word), rating, Date.now());
-  repeatIfMissed(lesson, word, rating !== "again");
-  countAnswer(lesson, word, rating !== "again", xpForRating(rating));
+  scoreWord(lesson, word, rating, xpForRating(rating));
   persist();
   afterAnswer();
 }
 
 function answerChoice(wordId: string): void {
   const word = currentCard();
-  if (!lesson || !word || mcAnswered) return;
-  mcAnswered = wordId;
-  const correct = wordId === word.id;
-  const rating: Rating = correct ? "good" : "again";
-  progress.cards[word.id] = review(cardStateFor(word), rating, Date.now());
-  repeatIfMissed(lesson, word, correct);
-  countAnswer(lesson, word, correct, xpForAnswer(correct, lesson.streak));
-  announce(correct ? "Správně!" : `Vedle. Správně je: ${word.meaning}.`);
+  if (!lesson || !word || !lessonQuestion || lessonChoice) return;
+  lessonChoice = wordId;
+  const correct = isCorrect(lessonQuestion, wordId);
+  scoreWord(lesson, word, correct ? "good" : "again", xpForAnswer(correct, lesson.streak));
+  announce(correct ? "Správně!" : `Vedle. Správně je: ${word.spanish}, ${word.meaning}.`);
   persist();
   render();
+  autoSpeak(exercise === "blank" ? plainExample(word.example) : word.spanish);
 }
 
 function afterAnswer(): void {
@@ -306,7 +321,7 @@ function afterAnswer(): void {
     return;
   }
   moveOn(lesson);
-  prepareChoices();
+  prepareExercise();
   render();
   speakCard();
 }
@@ -407,7 +422,7 @@ function fight(monster: Monster): void {
 // Puts back the lesson, the sentence round and the battle that were open last time.
 function restoreSessions(): void {
   lesson = restoreSession(progress.lesson);
-  prepareChoices();
+  prepareExercise();
   round = restoreSession(progress.sentences);
   prepareSentence();
 
@@ -506,8 +521,8 @@ function clearSessionState(): void {
   round = null;
   result = null;
   revealed = false;
-  mcChoices = [];
-  mcAnswered = null;
+  lessonQuestion = null;
+  lessonChoice = null;
   celebrate = null;
   battleMonster = null;
   battle = null;
@@ -604,7 +619,7 @@ const LEVEL_NAMES: Record<Level, string> = { A1: "Začátečník (A1)", A2: "Mí
 
 function studyLabel(total: number, reviews: number): string {
   if (total === 0) return "Teď není co opakovat, vrať se později.";
-  return reviews > 0 ? `Dnešní kartičky: ${total}, k opakování ${reviews}.` : `Nové kartičky: ${total}.`;
+  return reviews > 0 ? `Dnešní kartičky: ${total}, k opakování ${reviews}.` : `Nová slova: ${total}.`;
 }
 
 // `open` marks something the player left unfinished.
@@ -736,57 +751,95 @@ function studyView(): string {
     return `<section class="card"><p>Teď není co opakovat. Vrať se později.</p>
       <button data-view="home">Zpět</button></section>`;
   }
-  const position = progressLine(lesson.index, lesson.words.length);
+  let body: string;
+  if (exercise === "intro") body = introCard(word);
+  else if (lessonQuestion) body = questionCard(word, lessonQuestion);
+  else body = revealed ? flashcardBack(word) : flashcardFront(word);
+  return `${progressLine(lesson.index, lesson.words.length)}<section class="card center">${body}</section>`;
+}
 
-  if (isMultipleChoice()) {
-    const options = mcChoices
-      .map((choice) => {
-        let cls = "";
-        if (mcAnswered) {
-          if (choice.wordId === word.id) cls = "correct";
-          else if (choice.wordId === mcAnswered) cls = "wrong";
-        }
-        return `<button class="choice ${cls}" data-action="choose" data-value="${esc(choice.wordId)}" ${mcAnswered ? "disabled" : ""}>${esc(choice.label)}</button>`;
-      })
-      .join("");
-    return `
-      ${position}
-      <section class="card center">
-        <div class="headword" lang="es">${esc(word.spanish)}</div>
-        ${speakButton(word.spanish)}
-        <p class="muted">Co to znamená?</p>
-        <div class="choices">${options}</div>
-        ${mcAnswered ? `${exampleBlock(word)}${speakButton(plainExample(word.example))}<div><button class="primary" data-action="next">Další</button></div>` : ""}
-      </section>`;
-  }
+function spanishHeadword(word: Word): string {
+  return `<div class="headword" lang="es">${esc(word.spanish)}</div>${speakButton(word.spanish)}`;
+}
 
-  if (!revealed) {
-    return `
-      ${position}
-      <section class="card center">
-        <div class="headword" lang="es">${esc(word.spanish)}</div>
-        ${speakButton(word.spanish)}
-        <p class="muted">Víš, co to znamená? Zkus si odpovědět a pak otoč kartičku.</p>
-        <div><button class="primary" data-action="reveal">Otočit kartičku</button></div>
-      </section>`;
-  }
-
+function introCard(word: Word): string {
   return `
-    ${position}
-    <section class="card center">
-      <div class="headword" lang="es">${esc(word.spanish)}</div>
-      ${speakButton(word.spanish)}
-      <div class="meaning">${esc(word.meaning)}</div>
-      ${exampleBlock(word)}
-      ${speakButton(plainExample(word.example))}
-      <p class="muted">Jak ti to šlo?</p>
-      <div class="ratings">
-        <button data-action="rate" data-rating="again">Nevím</button>
-        <button data-action="rate" data-rating="hard">Těžce</button>
-        <button data-action="rate" data-rating="good">Dobře</button>
-        <button data-action="rate" data-rating="easy">Snadno</button>
-      </div>
-    </section>`;
+    <p class="gift">✨ Nové slovo</p>
+    ${spanishHeadword(word)}
+    <div class="meaning">${esc(word.meaning)}</div>
+    ${exampleBlock(word)}
+    ${speakButton(plainExample(word.example))}
+    <div class="actions">
+      <button class="primary" data-action="intro-done">Zapamatovat</button>
+      <button data-action="intro-known">Už ho znám</button>
+    </div>`;
+}
+
+function flashcardFront(word: Word): string {
+  const [front, ask] =
+    exercise === "reverse"
+      ? [`<div class="prompt-meaning">${esc(word.meaning)}</div>`, "Jak se to řekne španělsky? Zkus to říct nahlas a pak otoč kartičku."]
+      : [spanishHeadword(word), "Víš, co to znamená? Zkus si odpovědět a pak otoč kartičku."];
+  return `
+    ${front}
+    <p class="muted">${ask}</p>
+    <div><button class="primary" data-action="reveal">Otočit kartičku</button></div>`;
+}
+
+function flashcardBack(word: Word): string {
+  return `
+    ${spanishHeadword(word)}
+    <div class="meaning">${esc(word.meaning)}</div>
+    ${exampleBlock(word)}
+    ${speakButton(plainExample(word.example))}
+    <p class="muted">Jak ti to šlo?</p>
+    <div class="ratings">
+      <button data-action="rate" data-rating="again">Nevím</button>
+      <button data-action="rate" data-rating="hard">Těžce</button>
+      <button data-action="rate" data-rating="good">Dobře</button>
+      <button data-action="rate" data-rating="easy">Snadno</button>
+    </div>`;
+}
+
+// What a lesson question shows above its options. A gap has the Czech sentence with it,
+// so the player translates instead of guessing.
+function lessonPrompt(word: Word, q: Question, answered: boolean): string {
+  if (exercise === "listen" && !answered) {
+    return `<p class="muted">Poslouchej. Co to znamená?</p>
+      <button class="listen" data-action="speak" data-text="${esc(word.spanish)}">🔊 Přehrát znovu</button>`;
+  }
+  if (exercise === "blank" && !answered) {
+    return `<div class="prompt-meaning">${esc(word.exampleMeaning)}</div>${questionPrompt(q, false)}`;
+  }
+  return questionPrompt(q, answered);
+}
+
+function questionCard(word: Word, q: Question): string {
+  const answered = lessonChoice !== null;
+  // The gap question already shows its whole sentence with the translation.
+  const example = exercise === "blank" ? "" : exampleBlock(word);
+  const after = `
+    ${asksForSpanish(exercise) ? `<p class="muted">${esc(word.spanish)} = ${esc(word.meaning)}</p>` : ""}
+    ${example}
+    ${speakButton(plainExample(word.example))}
+    <div><button class="primary" data-action="next">Další</button></div>`;
+  return `
+    ${lessonPrompt(word, q, answered)}
+    ${optionButtons(q, q.choices, lessonChoice, answered, "choose")}
+    ${answered ? after : ""}`;
+}
+
+// The answer options of a question, in lessons and in battles.
+function optionButtons(q: Question, choices: Choice[], chosen: string | null, answered: boolean, action: string): string {
+  // The options of these two question types are Spanish words, the others Czech meanings.
+  const lang = q.type === "spanish" || q.type === "blank" ? ` lang="es"` : "";
+  const buttons = choices.map((choice) => {
+    let cls = "";
+    if (answered && isCorrect(q, choice.wordId)) cls = "correct";
+    else if (answered && choice.wordId === chosen) cls = "wrong";
+    return `<button class="choice ${cls}" data-action="${action}" data-value="${esc(choice.wordId)}"${lang} ${answered ? "disabled" : ""}>${esc(choice.label)}</button>`;
+  });
+  return `<div class="choices">${buttons.join("")}</div>`;
 }
 
 // Item chips. In a battle they are buttons that are disabled when they can't help now.
@@ -946,21 +999,9 @@ function battleView(m: Monster, b: Battle): string {
   } else if (question) {
     const current = question;
     const shown = b.hintShown ? choicesAfterHint(current) : current.choices;
-    // The options of these two question types are Spanish words, the others Czech meanings.
-    const optionLang = current.type === "spanish" || current.type === "blank" ? ` lang="es"` : "";
-    const options = shown
-      .map((choice) => {
-        let cls = "";
-        if (b.answered) {
-          if (isCorrect(current, choice.wordId)) cls = "correct";
-          else if (choice.wordId === battleChoice) cls = "wrong";
-        }
-        return `<button class="choice ${cls}" data-action="battle-choose" data-value="${esc(choice.wordId)}"${optionLang} ${b.answered ? "disabled" : ""}>${esc(choice.label)}</button>`;
-      })
-      .join("");
     body = `
       ${questionPrompt(current, b.answered)}
-      <div class="choices">${options}</div>
+      ${optionButtons(current, shown, battleChoice, b.answered, "battle-choose")}
       ${b.answered ? `<button class="primary" data-action="battle-next">Další otázka</button>` : ""}`;
   } else {
     body = "";
@@ -1151,6 +1192,12 @@ app.addEventListener("click", (event) => {
       break;
     case "speak":
       speak(target.dataset.text!);
+      break;
+    case "intro-done":
+      finishIntro();
+      break;
+    case "intro-known":
+      alreadyKnown();
       break;
     case "rate":
       rate(target.dataset.rating as Rating);
