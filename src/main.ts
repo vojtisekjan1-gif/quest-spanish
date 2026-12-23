@@ -82,6 +82,7 @@ import {
 } from "./questions";
 import { coinSvg, heroSvg, itemSvg, monsterSvg, regionSvg } from "./art";
 import { canSync, deletePlayer, loadPlayer, mergeProgress, playerKey, savePlayer } from "./sync";
+import { findNewVersion, reloadFor } from "./update";
 import { canSpeak, onVoicesReady, speak } from "./speech";
 import { isComplete, newSession, restoreSession, saveSession, type Session } from "./session";
 
@@ -1294,6 +1295,7 @@ function celebrationBanner(): string {
 let shownView: View | null = null;
 
 function render(): void {
+  updateWhenQuiet();
   if (shownView !== view) window.scrollTo(0, 0); // a new screen starts at the top
   shownView = view;
   if (!progress.welcomed) {
@@ -1322,6 +1324,22 @@ function render(): void {
   }[view]();
   app.innerHTML = `${header()}${celebrationBanner()}<main>${body}</main>${nav()}`;
   hideToastLater();
+}
+
+// --- New versions of the app (see update.ts) ----------------------------------
+
+const VERSION_CHECK_MS = 5 * 60 * 1000;
+let newVersion: string | null = null; // waiting for a moment when a reload disturbs nothing
+
+async function checkVersion(): Promise<void> {
+  newVersion = await findNewVersion();
+  updateWhenQuiet();
+}
+
+// Only on the home screen or "Kdo hraje?", with nothing being typed or saved.
+function updateWhenQuiet(): void {
+  const typing = document.activeElement?.id === "name";
+  if (newVersion && view === "home" && !typing && !connecting && !unsaved) reloadFor(newVersion);
 }
 
 function hideToastLater(): void {
@@ -1498,12 +1516,16 @@ restoreSessions();
 asking = canSync() && progress.welcomed;
 render();
 
+void checkVersion();
+setInterval(() => void checkVersion(), VERSION_CHECK_MS);
+
 // Leaving the page saves what is waiting. Coming back gets what another device did,
 // unless something is open on the screen that a change would interrupt.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     if (unsaved) void saveOnline();
-  } else if (progress.welcomed && !asking && view === "home" && !unsaved) {
-    void loadOnline().then(render);
+    return;
   }
+  void checkVersion();
+  if (progress.welcomed && !asking && view === "home" && !unsaved) void loadOnline().then(render);
 });
