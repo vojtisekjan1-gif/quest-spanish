@@ -3,7 +3,8 @@
 
 import type { CardState } from "./srs";
 import { DEFAULT_DAILY_GOAL } from "./gamification";
-import { emptyAdventure, sanitizeAdventure, type AdventureState } from "./adventure";
+import { emptyAdventure, sanitizeAdventure, sanitizeFight, type AdventureState, type SavedFight } from "./adventure";
+import { restoreSession, saveSession, type SavedSession } from "./session";
 import { LEVELS, WORDS, type Level } from "./data/words";
 
 const KEY = "quest-spanish-v1";
@@ -23,6 +24,10 @@ export interface Progress {
   cards: Record<string, CardState>; // keyed by word id
   badges: string[];
   adventure: AdventureState;
+  // What was in progress when the app was closed (null when nothing was).
+  lesson: SavedSession | null;
+  sentences: SavedSession | null;
+  fight: SavedFight | null;
 }
 
 export function emptyProgress(): Progress {
@@ -40,6 +45,9 @@ export function emptyProgress(): Progress {
     cards: {},
     badges: [],
     adventure: emptyAdventure(),
+    lesson: null,
+    sentences: null,
+    fight: null,
   };
 }
 
@@ -104,6 +112,9 @@ export function sanitizeProgress(saved: Partial<Progress>): Progress {
     cards: sanitizeCards(saved.cards),
     badges: Array.isArray(saved.badges) ? saved.badges.filter((b): b is string => typeof b === "string") : [],
     adventure: sanitizeAdventure(saved.adventure),
+    lesson: saveSession(restoreSession(saved.lesson)),
+    sentences: saveSession(restoreSession(saved.sentences)),
+    fight: sanitizeFight(saved.fight),
   };
 }
 

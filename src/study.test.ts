@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Level, Word } from "./data/words";
 import { newCard, review } from "./srs";
-import { SESSION_SIZE, buildStudyQueue, dueStudyWords } from "./study";
+import { NEW_PER_SESSION, SESSION_SIZE, battleWords, buildStudyQueue, dueStudyWords } from "./study";
 
 const NOW = 1_000_000;
 
@@ -17,7 +17,13 @@ describe("study words", () => {
 
   it("keeps a session to the session size", () => {
     const many = Array.from({ length: SESSION_SIZE + 5 }, (_, i) => word(`w${i}`));
-    expect(buildStudyQueue(many, {}, NOW)).toHaveLength(SESSION_SIZE);
+    const due = Object.fromEntries(many.map((w) => [w.id, newCard(0)]));
+    expect(buildStudyQueue(many, due, NOW)).toHaveLength(SESSION_SIZE);
+  });
+
+  it("limits how many new words come at once", () => {
+    const many = Array.from({ length: SESSION_SIZE + 5 }, (_, i) => word(`w${i}`));
+    expect(buildStudyQueue(many, {}, NOW)).toHaveLength(NEW_PER_SESSION);
   });
 });
 
@@ -57,8 +63,8 @@ describe("session order", () => {
 
   it("takes new words in list order, so greetings come first", () => {
     const queue = buildStudyQueue(many, {}, NOW, SESSION_SIZE, alwaysZero);
-    const firstTen = many.slice(0, SESSION_SIZE).map((w) => w.id);
-    expect(queue.map((w) => w.id).sort()).toEqual(firstTen);
+    const first = many.slice(0, NEW_PER_SESSION).map((w) => w.id);
+    expect(queue.map((w) => w.id).sort()).toEqual(first);
   });
 
   it("puts due reviews in the session before new words", () => {
@@ -72,5 +78,12 @@ describe("session order", () => {
     const cards = Object.fromEntries(many.slice(0, SESSION_SIZE + 2).map((w) => [w.id, newCard(0)]));
     const queue = buildStudyQueue(many, cards, NOW, SESSION_SIZE, alwaysZero);
     expect(queue.every((w) => cards[w.id])).toBe(true);
+  });
+});
+
+describe("battle words", () => {
+  it("asks studied words of the level first, then the rest in list order", () => {
+    const list = [word("a"), word("b"), word("c"), word("other", "A2")];
+    expect(battleWords(list, { c: newCard(0), other: newCard(0) }, "A1").map((w) => w.id)).toEqual(["c", "a", "b"]);
   });
 });

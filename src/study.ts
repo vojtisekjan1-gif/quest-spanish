@@ -5,6 +5,7 @@ import { isDue, type CardState } from "./srs";
 import { shuffle } from "./util";
 
 export const SESSION_SIZE = 10;
+export const NEW_PER_SESSION = 6; // more new words at once is too much for a beginner
 
 // New words start at this level, so a learner who knows A1 can skip it.
 function isFromLevel(word: Word, fromLevel: Level): boolean {
@@ -48,5 +49,17 @@ export function buildStudyQueue(
   const reviews = due.filter((w) => cards[w.id]).sort((a, b) => cards[a.id].due - cards[b.id].due);
   const fresh = freshWordsInOrder(due.filter((w) => !cards[w.id]));
   // Shuffle so reviews and new words are mixed within the session.
-  return shuffle([...reviews, ...fresh].slice(0, size), random);
+  return shuffle([...reviews, ...fresh.slice(0, NEW_PER_SESSION)].slice(0, size), random);
+}
+
+// The words a battle asks about, in order: first the ones the player has studied, then
+// the rest as they come in the word list, so a beginner is not asked about rare words.
+export function battleWords(
+  words: Word[],
+  cards: Record<string, CardState>,
+  level: Level,
+  random: () => number = Math.random,
+): Word[] {
+  const ofLevel = words.filter((w) => w.level === level);
+  return [...shuffle(ofLevel.filter((w) => cards[w.id]), random), ...ofLevel.filter((w) => !cards[w.id])];
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WORDS, type Level, type Word } from "./data/words";
 import { newCard } from "./srs";
-import { buildSentenceRound, isBuildable, isRightOrder, makeTiles, sentenceWords } from "./sentences";
+import { SENTENCES_PER_ROUND, buildSentenceRound, isBuildable, isRightOrder, makeTiles, sentenceWords } from "./sentences";
 
 function word(id: string, level: Level = "A1", example = "Mi [casa] es pequeña."): Word {
   return { id, spanish: id, meaning: id, level, example, exampleMeaning: "Věta." };
@@ -42,6 +42,19 @@ describe("buildSentenceRound", () => {
   it("leaves out sentences that are too short or too long", () => {
     const words = [word("short", "A1", "[Hola], Ana."), word("long", "A1", "[Uno] dos tres cuatro cinco seis siete ocho nueve.")];
     expect(buildSentenceRound(words, {})).toEqual([]);
+  });
+
+  it("gives a beginner short sentences and longer ones later", () => {
+    const long = word("long", "A1", "[Uno] dos tres cuatro cinco seis.");
+    const studied = Object.fromEntries(WORDS.slice(0, 60).map((w) => [w.id, newCard(0)]));
+    expect(buildSentenceRound([long], {})).toEqual([]);
+    expect(buildSentenceRound([long], studied)).toEqual([long]);
+  });
+
+  it("fills a round for a new player at every start level", () => {
+    for (const level of ["A1", "A2", "B1"] as Level[]) {
+      expect(buildSentenceRound(WORDS, {}, level)).toHaveLength(SENTENCES_PER_ROUND);
+    }
   });
 
   it("has enough sentences at every level of the real list", () => {

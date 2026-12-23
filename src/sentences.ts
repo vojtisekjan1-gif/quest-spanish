@@ -8,6 +8,9 @@ import { shuffle } from "./util";
 export const SENTENCES_PER_ROUND = 8;
 const MIN_WORDS = 3;
 const MAX_WORDS = 8; // longer sentences are tiring to tap together on a phone
+const BEGINNER_MAX_WORDS = 5;
+const BEGINNER_UNTIL = 60; // studied words after which longer sentences join in
+const NEXT_IN_LIST = 40; // sentences with new words come from the next ones in the word list
 
 // The words of a sentence without punctuation: "¿Hablas español?" gives ["Hablas", "español"].
 // The capital first letter stays on purpose, as a small help with where to start.
@@ -35,7 +38,7 @@ export function isRightOrder(picked: string[], example: string): boolean {
 }
 
 // Sentences for one round: first those with words the player has already studied,
-// then others from the start level up.
+// then others from the start level up. Beginners get only short sentences.
 export function buildSentenceRound(
   words: Word[],
   cards: Record<string, CardState>,
@@ -43,10 +46,12 @@ export function buildSentenceRound(
   size: number = SENTENCES_PER_ROUND,
   rng: () => number = Math.random,
 ): Word[] {
-  const usable = words.filter(isBuildable);
+  const longest = Object.keys(cards).length < BEGINNER_UNTIL ? BEGINNER_MAX_WORDS : MAX_WORDS;
+  const usable = words.filter((w) => isBuildable(w) && sentenceWords(w.example).length <= longest);
   const studied = shuffle(usable.filter((w) => cards[w.id]), rng);
-  const others = LEVELS.slice(LEVELS.indexOf(fromLevel)).flatMap((level) =>
-    shuffle(usable.filter((w) => !cards[w.id] && w.level === level), rng),
-  );
+  const others = LEVELS.slice(LEVELS.indexOf(fromLevel)).flatMap((level) => {
+    const unseen = usable.filter((w) => !cards[w.id] && w.level === level);
+    return shuffle(unseen.slice(0, NEXT_IN_LIST), rng);
+  });
   return [...studied, ...others].slice(0, size);
 }

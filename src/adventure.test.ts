@@ -16,10 +16,14 @@ import {
   randomItem,
   refreshDailyHp,
   refreshForDay,
+  resumeBattle,
+  sanitizeFight,
+  saveFight,
   sanitizeAdventure,
   settleBattle,
   startBattle,
   useItem,
+  type Battle,
   type Items,
 } from "./adventure";
 import { monsterById, type Monster } from "./world";
@@ -384,5 +388,29 @@ describe("day change during a battle", () => {
     const over = { ...startBattle(slime, 0), over: "lose" as const };
     const result = refreshForDay(yesterday, over, "2026-10-18");
     expect(result.battle).toBe(over);
+  });
+});
+
+describe("saving an unfinished battle", () => {
+  const turtle = monsterById("turtle")!; // armored
+  const reload = (battle: Battle) => sanitizeFight(JSON.parse(JSON.stringify(saveFight(turtle, battle))));
+
+  it("continues with the same monster HP, armor and shield", () => {
+    const hit = answer(nextQuestion(answer(startBattle(turtle, 15), true)), true); // armor, then 1 HP
+    const resumed = resumeBattle(turtle, 15, reload({ ...hit, shieldUp: true })!);
+    expect(resumed).toMatchObject({ monsterHp: turtle.hp - 1, armorUp: false, shieldUp: true, playerHp: 15, answered: false });
+  });
+
+  it("does not save a battle that is over", () => {
+    expect(saveFight(turtle, { ...startBattle(turtle, 15), over: "win" })).toBeNull();
+    expect(saveFight(null, null)).toBeNull();
+  });
+
+  it("refuses broken data and never exceeds the monster's HP", () => {
+    for (const raw of [null, {}, { monsterId: "turtle" }, { monsterId: "turtle", monsterHp: 0 }]) {
+      expect(sanitizeFight(raw)).toBeNull();
+    }
+    const tooMuch = { monsterId: "turtle", monsterHp: 99, armorUp: true, shieldUp: false };
+    expect(resumeBattle(turtle, 15, tooMuch).monsterHp).toBe(turtle.hp);
   });
 });

@@ -142,6 +142,39 @@ export function startBattle(monster: Monster, playerHp: number): Battle {
   };
 }
 
+// The part of an unfinished battle that is saved. The player's HP is saved separately.
+export interface SavedFight {
+  monsterId: string;
+  monsterHp: number;
+  armorUp: boolean;
+  shieldUp: boolean;
+}
+
+export function saveFight(monster: Monster | null, battle: Battle | null): SavedFight | null {
+  if (!monster || !battle || battle.over) return null;
+  return { monsterId: monster.id, monsterHp: battle.monsterHp, armorUp: battle.armorUp, shieldUp: battle.shieldUp };
+}
+
+// Checks the shape only. Whether the monster can be fought is up to the caller.
+export function sanitizeFight(raw: unknown): SavedFight | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { monsterId, monsterHp, armorUp, shieldUp } = raw as Partial<SavedFight>;
+  if (typeof monsterId !== "string" || !Number.isInteger(monsterHp) || monsterHp! < 1) return null;
+  return { monsterId, monsterHp: monsterHp!, armorUp: armorUp === true, shieldUp: shieldUp === true };
+}
+
+// Continues a saved battle with a new question.
+export function resumeBattle(monster: Monster, playerHp: number, saved: SavedFight): Battle {
+  const fresh = startBattle(monster, playerHp);
+  return {
+    ...fresh,
+    monsterHp: Math.min(saved.monsterHp, fresh.monsterMaxHp),
+    armorUp: fresh.armorUp && saved.armorUp,
+    shieldUp: saved.shieldUp,
+    log: "Souboj pokračuje.",
+  };
+}
+
 // Correct answers needed to win if you never miss: armor absorbs one extra.
 // (A regenerating monster can need more, because it heals when you miss.)
 export function answersNeeded(monster: Monster): number {

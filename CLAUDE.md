@@ -32,6 +32,8 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - `src/adventure.ts`: HP, items, abilities, gold, shop and battle rules (pure, tested)
 - `src/world.ts`: regions, monsters and unlock rules (pure, tested)
 - `src/sentences.ts`: "build the sentence" rounds: word tiles, order check, choice of sentences (pure, tested)
+- `src/session.ts`: a lesson or sentence round in progress, and saving it (pure, tested)
+- `src/gift.ts`: the sentences about Pavel and the Christmas greeting dates (pure, tested)
 - `src/questions.ts`: multiple-choice question types (pure, tested)
 - `src/speech.ts`: reads Spanish words aloud with the browser's voices; the 🔊 button shows only when the device has a Spanish voice
 - `src/art.ts`: SVG art for monsters, hero, items and map regions
@@ -54,6 +56,9 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - New words come in the order of the word list, not at random, so the first lesson starts with greetings.
 - Build the sentence: 3 to 8 words, checked when the last tile is placed. Another word order can also be right in Spanish, so a miss says "Naše věta zní", never "špatně". It gives points and counts for the streak, but does not change when a word is due.
 - Spanish is read aloud automatically where the device has a Spanish voice (`autoSpeak`, off switch in Nastavení).
+- Closing the app loses nothing: an unfinished lesson, sentence round and battle are saved after every answer (`lesson`, `sentences`, `fight` in the saved progress). Home shows "Pokračuj…" with a yellow border for each of them.
+- Pavel is almost a beginner, so it starts easy: at most 6 new words in a lesson, a new word is never a multiple choice first, sentences have at most 5 words until 60 words are studied, and battles ask studied words first.
+- It is a Christmas present: the welcome screen says so, and the third sentence of every round is about Pavel (`src/gift.ts`). The site is public, so nothing personal beyond his first name.
 - Backup: Nastavení can download the progress as a file and load it on another device.
 
 ## Conventions
