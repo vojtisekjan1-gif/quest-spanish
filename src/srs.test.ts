@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDue, newCard, review } from "./srs";
+import { isDue, newCard, review, whenDue, type CardState } from "./srs";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_700_000_000_000;
@@ -37,5 +37,28 @@ describe("review scheduling", () => {
     const good = review(base, "good", NOW);
     const easy = review(base, "easy", NOW);
     expect(easy.interval).toBeGreaterThan(good.interval);
+  });
+});
+
+describe("the four ratings", () => {
+  it("send a card further away the easier it was", () => {
+    const days = (card: CardState) => (["again", "hard", "good", "easy"] as const).map((r) => review(card, r, NOW).interval);
+    expect(days(newCard(NOW))).toEqual([0, 1, 1, 4]);
+    const afterOne = review(newCard(NOW), "good", NOW);
+    expect(days(afterOne)).toEqual([0, 2, 6, 8]);
+    const [, hard, good, easy] = days(review(afterOne, "good", NOW));
+    expect(hard).toBeGreaterThan(6);
+    expect(good).toBeGreaterThan(hard);
+    expect(easy).toBeGreaterThan(good);
+  });
+});
+
+describe("whenDue", () => {
+  it("says in Czech when a card comes back", () => {
+    const inDays = (days: number) => whenDue(NOW + days * DAY, NOW);
+    expect(inDays(0.007)).toBe("za chvíli");
+    expect([1, 4, 6, 30, 45, 90, 200].map(inDays)).toEqual([
+      "zítra", "za 4 dny", "za 6 dní", "za 30 dní", "za 2 měsíce", "za 3 měsíce", "za 7 měsíců",
+    ]);
   });
 });

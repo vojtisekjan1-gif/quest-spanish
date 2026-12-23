@@ -1,6 +1,6 @@
 # Quest Spanish: project notes
 
-A gamified Spanish vocabulary app for Czech learners at levels A1 to B1. It is a Vite and TypeScript app converted from the HSK Quest project (github.com/vojtisekjan1-gif/hsk-quest). Progress is stored in the browser's localStorage. There is no backend and no accounts. The app is in Czech and teaches European Spanish (from Spain).
+A gamified Spanish vocabulary app for Czech learners at levels A1 to B1. It is a Vite and TypeScript app converted from the HSK Quest project (github.com/vojtisekjan1-gif/hsk-quest). Progress is stored in the browser's localStorage. There are no accounts; saving online is optional (see `src/sync.ts`). The app is in Czech and teaches European Spanish (from Spain).
 
 ## Word data
 - 1518 words: A1 482, A2 568, B1 468. There is no official list: Claude wrote the lists from its own knowledge of common vocabulary at each level. They are not the Instituto Cervantes list, and the Settings screen says so.
@@ -36,6 +36,7 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - `src/session.ts`: a lesson or sentence round in progress, and saving it (pure, tested)
 - `src/gift.ts`: the sentences about Pavel and the Christmas greeting dates (pure, tested)
 - `src/questions.ts`: multiple-choice question types (pure, tested)
+- `src/sync.ts`: keeps the progress in a small online storage under the player's name, and joins two devices (merge is pure and tested)
 - `src/speech.ts`: reads Spanish words aloud with the browser's voices; the 🔊 button shows only when the device has a Spanish voice
 - `src/art.ts`: SVG art for monsters, hero, items and map regions
 - `src/main.ts`: UI, screens and event handling (all texts are in Czech)
@@ -53,7 +54,7 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - The app is for the owner's father. Keep the text large, the buttons at least 48px high and the words plain (points are "body", not XP).
 - First visit: a welcome screen asks for a name and a level (`welcomed`, `name`, `startLevel`). Progress saved before it existed skips it.
 - The menu has five tabs. Slovník, Odznaky and Nastavení are under "Více".
-- A lesson first introduces a new word with its meaning (nothing to answer), then asks about it at the end. Practice takes turns: Spanish to Czech (flashcard, options, listening) and Czech to Spanish (flashcard, options, gap in a sentence). Before the answer to a Czech to Spanish exercise, never show or read out the Spanish.
+- A new word first comes as a normal flashcard with four ratings (Nevím, Těžce, Dobře, Snadno, each with the day it comes back) and is asked about again at the end of the lesson, unless it was "Snadno". The first rating of a new word does not count into the score. Practice takes turns: Spanish to Czech (flashcard, options, listening) and Czech to Spanish (flashcard, options, gap in a sentence). Before the answer to a Czech to Spanish exercise, never show or read out the Spanish.
 - A word missed in a lesson comes back later in it, at most three times in all. A second right answer on the same day does not change when the word is due. A lesson or a sentence round ends on a result screen with what was missed.
 - New words come in the order of the word list, not at random, so the first lesson starts with greetings.
 - Build the sentence: 3 to 8 words, checked when the last tile is placed. Another word order can also be right in Spanish, so a miss says "Naše věta zní", never "špatně". It gives points and counts for the streak, but does not change when a word is due.
@@ -61,6 +62,7 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - Closing the app loses nothing: an unfinished lesson, sentence round and battle are saved after every answer (`lesson`, `sentences`, `fight` in the saved progress). Home shows "Pokračuj…" with a yellow border for each of them.
 - Pavel is almost a beginner, so it starts easy: at most 6 new words in a lesson, sentences have at most 5 words until 60 words are studied, and battles ask studied words first.
 - It is a Christmas present: the welcome screen says so, and the third sentence of every round is about Pavel (`src/gift.ts`). The site is public, so nothing personal beyond his first name.
+- More devices: with `VITE_SYNC_URL` set in `.env`, the welcome screen asks "Kdo hraje?" and the progress is saved online under that name (no password, so only the first name and game progress). The copy in the browser stays, and the game works offline. Without the address, progress stays in the browser only.
 - Backup: Nastavení can download the progress as a file and load it on another device.
 
 ## Conventions

@@ -12,6 +12,7 @@ const SCHEMA_VERSION = 1;
 
 export interface Progress {
   version: number;
+  savedAt: number; // when the player last did something (epoch ms)
   name: string; // what the app calls the player; may be empty
   welcomed: boolean; // the welcome screen was finished
   autoSpeak: boolean; // read Spanish aloud without pressing the button
@@ -33,6 +34,7 @@ export interface Progress {
 export function emptyProgress(): Progress {
   return {
     version: SCHEMA_VERSION,
+    savedAt: 0,
     name: "",
     welcomed: false,
     autoSpeak: true,
@@ -96,6 +98,7 @@ export function sanitizeProgress(saved: Partial<Progress>): Progress {
   const goal = Math.round(finiteNumber(saved.dailyGoal, DEFAULT_DAILY_GOAL));
   return {
     version: SCHEMA_VERSION,
+    savedAt: Math.max(0, finiteNumber(saved.savedAt, 0)),
     name: typeof saved.name === "string" ? cleanName(saved.name) : "",
     // Progress saved before the welcome screen existed belongs to someone who knows the app.
     welcomed: saved.welcomed !== false,

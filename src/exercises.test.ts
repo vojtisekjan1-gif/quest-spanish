@@ -32,7 +32,7 @@ describe("pickExercise", () => {
   it("takes turns between the two directions and uses every exercise", () => {
     const cards = { [a.id]: known, [b.id]: known };
     const all = new Set<Exercise>();
-    for (const rng of [0, 0.4, 0.8]) {
+    for (const rng of [0, 0.6, 0.9]) {
       expect(asksForSpanish(at(0, cards, rng))).toBe(false);
       expect(asksForSpanish(at(1, cards, rng))).toBe(true);
       all.add(at(0, cards, rng)).add(at(1, cards, rng));
@@ -41,7 +41,7 @@ describe("pickExercise", () => {
   });
 
   it("does not ask to listen without a Spanish voice", () => {
-    expect([0, 0.4, 0.8].map((rng) => at(0, { [a.id]: known }, rng, false))).not.toContain("listen");
+    expect([0, 0.6, 0.9].map((rng) => at(0, { [a.id]: known }, rng, false))).not.toContain("listen");
   });
 });
 

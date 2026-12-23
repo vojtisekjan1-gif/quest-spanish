@@ -9,7 +9,7 @@ import {
   skipRepeats,
   type Exercise,
 } from "./exercises";
-import { newCard, type CardState, type Rating } from "./srs";
+import { whenDue, newCard, type CardState, type Rating } from "./srs";
 import { NEW_PER_SESSION, SESSION_SIZE, battleWords, buildStudyQueue, dueStudyWords } from "./study";
 import {
   BADGES,
@@ -81,6 +81,7 @@ import {
   type QuestionType,
 } from "./questions";
 import { coinSvg, heroSvg, itemSvg, monsterSvg, regionSvg } from "./art";
+import { canSync, deletePlayer, loadPlayer, mergeProgress, playerKey, savePlayer } from "./sync";
 import { canSpeak, onVoicesReady, speak } from "./speech";
 import { isComplete, newSession, restoreSession, saveSession, type Session } from "./session";
 
@@ -163,7 +164,130 @@ function persist(): void {
   progress.lesson = saveSession(lesson);
   progress.sentences = saveSession(round);
   progress.fight = saveFight(battleMonster, battle);
+  // Opening the app is not playing: it must not look newer than what another device saved.
+  if (!restoring) progress.savedAt = Date.now();
   saveProgress(progress);
+  if (!restoring) saveOnlineSoon();
+}
+
+// --- Progress on more devices (see sync.ts) ----------------------------------
+
+let restoring = false; // the app is putting saved progress back on screen
+let connecting = false; // waiting for the online storage before the game starts
+let onlineTimer: ReturnType<typeof setTimeout> | undefined;
+let unsaved = false; // something is not in the online storage yet
+let namedPlayer = false; // a new player gave a name on the welcome screen and picks a level now
+
+function playsOnline(): boolean {
+  return canSync() && progress.welcomed && playerKey(progress.name) !== "";
+}
+
+// Waits a moment, so a few quick answers make one write.
+function saveOnlineSoon(): void {
+  if (!playsOnline()) return;
+  unsaved = true;
+  clearTimeout(onlineTimer);
+  onlineTimer = setTimeout(() => void saveOnline(), 1500);
+}
+
+// Returns whether the progress is safely online. When it is not, the next answer,
+// or the next visit, tries again.
+async function saveOnline(): Promise<boolean> {
+  clearTimeout(onlineTimer);
+  if (!playsOnline()) return false;
+  const sent = progress;
+  const sentAt = progress.savedAt;
+  try {
+    const merged = await savePlayer(progress);
+    if (progress !== sent) return true; // reset or another player in the meantime
+    // The game goes on during the save, so join the result with what happened since.
+    unsaved = progress.savedAt !== sentAt;
+    const { lesson: _l, sentences: _s, fight: _f, ...rest } = mergeProgress({ ...progress, savedAt: Infinity }, merged);
+    Object.assign(progress, rest, { savedAt: progress.savedAt });
+    saveProgress(progress);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Replaces everything on screen with this progress.
+function openProgress(loaded: Progress): void {
+  clearSessionState();
+  progress = loaded;
+  progress.adventure = refreshForDay(progress.adventure, null, today()).adv;
+  restoreSessions();
+  saveProgress(progress);
+  view = "home";
+}
+
+// Gets what the player did on another device.
+async function loadOnline(): Promise<void> {
+  if (!playsOnline()) return;
+  const before = progress;
+  const beforeAt = progress.savedAt;
+  try {
+    const stored = await loadPlayer(progress.name);
+    if (progress !== before || progress.savedAt !== beforeAt) return; // already playing
+    if (stored) openProgress(mergeProgress(progress, stored));
+    if (!stored || stored.savedAt < progress.savedAt) saveOnlineSoon();
+  } catch {
+    // Offline: the copy in this browser is enough to play.
+  }
+}
+
+// The welcome screen asks who plays. A known player continues, a new one picks a level.
+async function choosePlayer(name: string): Promise<void> {
+  progress.name = cleanName(name);
+  if (playerKey(progress.name) === "") {
+    namedPlayer = true;
+    render();
+    return;
+  }
+  connecting = true;
+  render();
+  try {
+    const stored = await loadPlayer(progress.name);
+    if (stored) {
+      openProgress({ ...stored, welcomed: true });
+      showToast(`Vítej zpátky, ${progress.name}!`);
+    }
+  } catch {
+    showToast("Uložený postup se teď nepodařilo načíst. Připojí se, až půjde internet.");
+  }
+  namedPlayer = true;
+  connecting = false;
+  render();
+}
+
+// Another person, or the same one under another name, wants to play in this browser.
+async function changePlayer(): Promise<void> {
+  if (playsOnline() && !(await saveOnline())) {
+    showToast("Postup se teď nepodařilo uložit na internet. Zkus to za chvíli.");
+    render();
+    return;
+  }
+  startOver();
+}
+
+function startOver(): void {
+  clearTimeout(onlineTimer);
+  unsaved = false;
+  progress = resetProgress();
+  clearSessionState();
+  namedPlayer = false;
+  view = "home";
+  render();
+}
+
+async function deleteProgress(): Promise<void> {
+  try {
+    if (playsOnline()) await deletePlayer(progress.name);
+    startOver();
+  } catch {
+    showToast("Postup na internetu se teď nepodařilo smazat. Zkus to za chvíli.");
+    render();
+  }
 }
 
 function today(): string {
@@ -270,25 +394,30 @@ function prepareExercise(): void {
   lessonQuestion = makeQuestion(type, word, WORDS.filter((w) => w.level === word.level));
 }
 
-// The player has read a new word. It is asked about later in the lesson.
-function finishIntro(): void {
-  if (!lesson) return;
-  repeatLater(lesson);
-  lesson.answered = true;
-  persist();
-  afterAnswer();
+// A new word nobody could know yet, so the rating only plans it and does not count as
+// an answer. It comes again in this lesson, unless the player already knew it well.
+function rateNewWord(session: Session, word: Word, rating: Rating): void {
+  if (rating === "easy") {
+    skipRepeats(session);
+    scoreWord(session, word, rating, xpForRating(rating));
+    return;
+  }
+  progress.cards[word.id] = reviewWord(word, rating);
+  repeatLater(session);
+  session.answered = true;
+  session.xp += xpForRating(rating);
+  addXp(xpForRating(rating));
 }
 
-function alreadyKnown(): void {
-  if (!lesson) return;
-  skipRepeats(lesson);
-  rate("easy");
+// The card of this word as it will be after the rating.
+function reviewWord(word: Word, rating: Rating): CardState {
+  return reviewInLesson(progress.cards[word.id], newCard(Date.now()), rating, Date.now());
 }
 
 // Saves how well the word went and counts the answer.
 function scoreWord(session: Session, word: Word, rating: Rating, gained: number): void {
   const correct = rating !== "again";
-  progress.cards[word.id] = reviewInLesson(progress.cards[word.id], newCard(Date.now()), rating, Date.now());
+  progress.cards[word.id] = reviewWord(word, rating);
   if (!correct) repeatLater(session);
   countAnswer(session, word, correct, gained);
 }
@@ -296,7 +425,8 @@ function scoreWord(session: Session, word: Word, rating: Rating, gained: number)
 function rate(rating: Rating): void {
   const word = currentCard();
   if (!lesson || !word) return;
-  scoreWord(lesson, word, rating, xpForRating(rating));
+  if (exercise === "intro") rateNewWord(lesson, word, rating);
+  else scoreWord(lesson, word, rating, xpForRating(rating));
   persist();
   afterAnswer();
 }
@@ -429,9 +559,11 @@ function restoreSessions(): void {
   const saved = progress.fight;
   const monster = saved && monsterById(saved.monsterId);
   if (!saved || !monster) return;
+  restoring = true;
   fight(monster);
   if (battle) battle = resumeBattle(monster, battle.playerHp, saved);
   persist();
+  restoring = false;
 }
 
 // A question of one of the kinds the monster's region asks.
@@ -636,30 +768,37 @@ function welcomeView(): string {
     ["A2", "Něco už umím", "Základy znám, chci je rozšířit."],
     ["B1", "Domluvím se", "Chci bohatší slovní zásobu."],
   ];
-  return `
-    <section class="card today">
-      <h1 lang="es">${isChristmasTime(new Date()) ? "🎁 ¡Feliz Navidad, papá!" : "¡Bienvenido, papá!"}</h1>
-      <p>Tahle španělština je dárek přímo pro tebe. Budeš se učit hrou: kartičky, skládání vět a souboje s příšerami.</p>
-    </section>
-    <section class="card">
-      <label>Jak ti máme říkat? (nemusíš vyplnit)
+  const nameField = `
+      <label>${canSync() ? "Kdo hraje?" : "Jak ti máme říkat? (nemusíš vyplnit)"}
         <input type="text" id="name" maxlength="${MAX_NAME_LENGTH}" autocomplete="given-name" value="${esc(progress.name || GIFT_NAME)}" />
-      </label>
-      <h2>Kolik už umíš španělsky?</h2>
+      </label>`;
+  const playerChoice = `${nameField}
+      <button class="primary" data-action="choose-player">Pokračovat</button>
+      <p class="muted">Pod tímhle jménem se ukládá tvůj postup. Napiš ho i na jiném zařízení a budeš pokračovat.</p>`;
+  const levelChoice = `<h2>Kolik už umíš španělsky?</h2>
       <div class="modes">${options
         .map(
           ([level, title, text]) =>
             `<button class="mode" data-action="welcome" data-level="${level}"><span><strong>${title}</strong><span class="mode-text">${text}</span></span></button>`,
         )
         .join("")}</div>
-      <p class="muted">Úroveň jde kdykoli změnit v nastavení.</p>
+      <p class="muted">Úroveň jde kdykoli změnit v nastavení.</p>`;
+  const askLevel = !canSync() || namedPlayer;
+  return `
+    <section class="card today">
+      <h1 lang="es">${isChristmasTime(new Date()) ? "🎁 ¡Feliz Navidad, papá!" : "¡Bienvenido, papá!"}</h1>
+      <p>Tahle španělština je dárek přímo pro tebe. Budeš se učit hrou: kartičky, skládání vět a souboje s příšerami.</p>
+    </section>
+    <section class="card">
+      ${canSync() ? "" : nameField}
+      ${askLevel ? levelChoice : playerChoice}
     </section>`;
 }
 
 function resultView(): string {
   if (!result) return homeView();
   const { session, kind } = result;
-  const perfect = session.correct === session.answers;
+  const perfect = session.correct === session.answers; // also when every word was new and easy
   const list = session.missed
     .map((w) =>
       kind === "study"
@@ -736,7 +875,7 @@ function markedSentence(example: string): string {
 
 // The example sentence and its translation.
 function exampleBlock(word: Word): string {
-  return `<p class="example">${markedSentence(word.example)}</p><p class="muted">${esc(word.exampleMeaning)}</p>`;
+  return `<p class="example">${markedSentence(word.example)} ${speakButton(plainExample(word.example))}</p><p class="muted">${esc(word.exampleMeaning)}</p>`;
 }
 
 // The button that reads a Spanish word aloud, on devices with a Spanish voice.
@@ -752,27 +891,13 @@ function studyView(): string {
       <button data-view="home">Zpět</button></section>`;
   }
   let body: string;
-  if (exercise === "intro") body = introCard(word);
-  else if (lessonQuestion) body = questionCard(word, lessonQuestion);
+  if (lessonQuestion) body = questionCard(word, lessonQuestion);
   else body = revealed ? flashcardBack(word) : flashcardFront(word);
   return `${progressLine(lesson.index, lesson.words.length)}<section class="card center">${body}</section>`;
 }
 
 function spanishHeadword(word: Word): string {
-  return `<div class="headword" lang="es">${esc(word.spanish)}</div>${speakButton(word.spanish)}`;
-}
-
-function introCard(word: Word): string {
-  return `
-    <p class="gift">✨ Nové slovo</p>
-    ${spanishHeadword(word)}
-    <div class="meaning">${esc(word.meaning)}</div>
-    ${exampleBlock(word)}
-    ${speakButton(plainExample(word.example))}
-    <div class="actions">
-      <button class="primary" data-action="intro-done">Zapamatovat</button>
-      <button data-action="intro-known">Už ho znám</button>
-    </div>`;
+  return `<div class="headword"><span lang="es">${esc(word.spanish)}</span> ${speakButton(word.spanish)}</div>`;
 }
 
 function flashcardFront(word: Word): string {
@@ -781,9 +906,19 @@ function flashcardFront(word: Word): string {
       ? [`<div class="prompt-meaning">${esc(word.meaning)}</div>`, "Jak se to řekne španělsky? Zkus to říct nahlas a pak otoč kartičku."]
       : [spanishHeadword(word), "Víš, co to znamená? Zkus si odpovědět a pak otoč kartičku."];
   return `
+    ${exercise === "intro" ? `<p class="gift">✨ Nové slovo</p>` : ""}
     ${front}
     <p class="muted">${ask}</p>
     <div><button class="primary" data-action="reveal">Otočit kartičku</button></div>`;
+}
+
+const RATINGS: Rating[] = ["again", "hard", "good", "easy"];
+const RATING_NAMES: Record<Rating, string> = { again: "Nevím", hard: "Těžce", good: "Dobře", easy: "Snadno" };
+
+// Shows under the rating when the word comes back.
+function ratingButton(word: Word, rating: Rating): string {
+  const when = whenDue(reviewWord(word, rating).due, Date.now());
+  return `<button class="rating ${rating}" data-action="rate" data-rating="${rating}"><strong>${RATING_NAMES[rating]}</strong><span class="mode-text">${when}</span></button>`;
 }
 
 function flashcardBack(word: Word): string {
@@ -791,14 +926,8 @@ function flashcardBack(word: Word): string {
     ${spanishHeadword(word)}
     <div class="meaning">${esc(word.meaning)}</div>
     ${exampleBlock(word)}
-    ${speakButton(plainExample(word.example))}
     <p class="muted">Jak ti to šlo?</p>
-    <div class="ratings">
-      <button data-action="rate" data-rating="again">Nevím</button>
-      <button data-action="rate" data-rating="hard">Těžce</button>
-      <button data-action="rate" data-rating="good">Dobře</button>
-      <button data-action="rate" data-rating="easy">Snadno</button>
-    </div>`;
+    <div class="ratings">${RATINGS.map((rating) => ratingButton(word, rating)).join("")}</div>`;
 }
 
 // What a lesson question shows above its options. A gap has the Czech sentence with it,
@@ -817,11 +946,10 @@ function lessonPrompt(word: Word, q: Question, answered: boolean): string {
 function questionCard(word: Word, q: Question): string {
   const answered = lessonChoice !== null;
   // The gap question already shows its whole sentence with the translation.
-  const example = exercise === "blank" ? "" : exampleBlock(word);
+  const example = exercise === "blank" ? speakButton(plainExample(word.example)) : exampleBlock(word);
   const after = `
     ${asksForSpanish(exercise) ? `<p class="muted">${esc(word.spanish)} = ${esc(word.meaning)}</p>` : ""}
     ${example}
-    ${speakButton(plainExample(word.example))}
     <div><button class="primary" data-action="next">Další</button></div>`;
   return `
     ${lessonPrompt(word, q, answered)}
@@ -984,7 +1112,7 @@ function contextSentence(q: Question, answered: boolean): string {
 // What the question shows above its options.
 function questionPrompt(q: Question, answered: boolean): string {
   const ask = `<p class="muted">${QUESTION_KINDS[q.type].ask}</p>`;
-  if (q.type === "meaning") return `<div class="headword" lang="es">${esc(q.prompt)}</div>${speakButton(q.prompt)}${ask}`;
+  if (q.type === "meaning") return `<div class="headword"><span lang="es">${esc(q.prompt)}</span> ${speakButton(q.prompt)}</div>${ask}`;
   if (q.type === "spanish") return `<div class="prompt-meaning">${esc(q.prompt)}</div>${ask}`;
   if (q.type === "context") return `${contextSentence(q, answered)}${ask}`;
   return `${blankSentence(q, answered)}${ask}`;
@@ -1058,6 +1186,13 @@ function achievementsView(): string {
   return `<section class="card"><h2>Odznaky</h2><ul class="badges">${items}</ul></section>`;
 }
 
+function playerSetting(): string {
+  return `
+    <p>Hraje: <strong>${esc(progress.name || "beze jména")}</strong></p>
+    <p class="muted">${playsOnline() ? "Na jiném zařízení napiš stejné jméno a budeš pokračovat tam, kde jsi teď." : "Se jménem by šlo pokračovat i na jiném zařízení."}</p>
+    <button data-action="change-player">Změnit hráče</button>`;
+}
+
 function settingsView(): string {
   const levelOptions = LEVELS.map(
     (level) => `<option value="${level}" ${level === progress.startLevel ? "selected" : ""}>${level}</option>`,
@@ -1065,9 +1200,9 @@ function settingsView(): string {
   return `
     <section class="card">
       <h2>Nastavení</h2>
-      <label>Jméno
+      ${canSync() ? playerSetting() : `<label>Jméno
         <input type="text" id="name" maxlength="${MAX_NAME_LENGTH}" value="${esc(progress.name)}" />
-      </label>
+      </label>`}
       <label class="check"><input type="checkbox" id="auto-speak" ${progress.autoSpeak ? "checked" : ""} />
         Číst španělštinu nahlas automaticky</label>
       ${canSpeak() ? "" : `<p class="muted">V tomto prohlížeči jsme nenašli španělský hlas, takže zatím nic neuslyšíš.</p>`}
@@ -1085,7 +1220,7 @@ function settingsView(): string {
     </section>
     <section class="card">
       <h2>Záloha</h2>
-      <p class="muted">Postup je uložený jen v tomto prohlížeči. Zálohou ho přeneseš do jiného telefonu nebo počítače.</p>
+      <p class="muted">${playsOnline() ? "Postup se ukládá na internet pod tvým jménem. Záloha je jen pro jistotu." : "Postup je uložený jen v tomto prohlížeči. Zálohou ho přeneseš do jiného telefonu nebo počítače."}</p>
       <div class="actions">
         <button data-action="backup">Stáhnout zálohu</button>
         <label class="file">Nahrát zálohu<input type="file" id="restore" accept=".json,application/json" /></label>
@@ -1093,7 +1228,7 @@ function settingsView(): string {
     </section>
     <section class="card">
       <h2>Vymazání</h2>
-      <p class="muted">Smaže veškerý postup uložený v tomto prohlížeči.</p>
+      <p class="muted">Smaže veškerý postup${playsOnline() ? ", i ten uložený na internetu" : " uložený v tomto prohlížeči"}.</p>
       <button class="danger" data-action="reset">Smazat postup</button>
     </section>
     ${creditsCard()}`;
@@ -1121,7 +1256,11 @@ function render(): void {
   if (shownView !== view) window.scrollTo(0, 0); // a new screen starts at the top
   shownView = view;
   if (!progress.welcomed) {
-    app.innerHTML = `<header class="top"><div class="brand">Quest Spanish</div></header><main>${welcomeView()}</main>`;
+    app.innerHTML = `<header class="top"><div class="brand">Quest Spanish</div></header>${celebrationBanner()}<main>${connecting ? `<section class="card center"><p>Hledám tvůj postup…</p></section>` : welcomeView()}</main>`;
+    return;
+  }
+  if (connecting) {
+    app.innerHTML = `<main><section class="card center"><p>Načítám tvůj postup…</p></section></main>`;
     return;
   }
   const body = {
@@ -1163,7 +1302,7 @@ app.addEventListener("click", (event) => {
       startStudy();
       break;
     case "welcome":
-      progress.name = cleanName((document.getElementById("name") as HTMLInputElement).value);
+      if (!canSync()) progress.name = cleanName((document.getElementById("name") as HTMLInputElement).value);
       progress.startLevel = target.dataset.level as Level;
       progress.welcomed = true;
       persist();
@@ -1192,12 +1331,6 @@ app.addEventListener("click", (event) => {
       break;
     case "speak":
       speak(target.dataset.text!);
-      break;
-    case "intro-done":
-      finishIntro();
-      break;
-    case "intro-known":
-      alreadyKnown();
       break;
     case "rate":
       rate(target.dataset.rating as Rating);
@@ -1242,12 +1375,13 @@ app.addEventListener("click", (event) => {
       break;
     }
     case "reset":
-      if (confirm("Smazat veškerý postup v tomto prohlížeči?")) {
-        progress = resetProgress();
-        clearSessionState();
-        view = "home";
-        render();
-      }
+      if (confirm("Opravdu smazat veškerý postup?")) void deleteProgress();
+      break;
+    case "choose-player":
+      void choosePlayer((document.getElementById("name") as HTMLInputElement).value);
+      break;
+    case "change-player":
+      void changePlayer();
       break;
   }
 });
@@ -1304,4 +1438,19 @@ onVoicesReady(() => {
   if (progress.welcomed && view !== "settings") render();
 });
 restoreSessions();
+connecting = playsOnline();
 render();
+void loadOnline().finally(() => {
+  connecting = false;
+  render();
+});
+
+// Leaving the page saves what is waiting. Coming back gets what another device did,
+// unless something is open on the screen that a change would interrupt.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    if (unsaved) void saveOnline();
+  } else if (view === "home" && !unsaved) {
+    void loadOnline().then(render);
+  }
+});

@@ -6,7 +6,7 @@ import type { Session } from "./session";
 import { isDue, review, type CardState, type Rating } from "./srs";
 import { shuffle } from "./util";
 
-// - intro:   a new word with its meaning, nothing to answer yet
+// - intro:   flashcard with a word never seen before
 // - card:    flashcard, Spanish first
 // - reverse: flashcard, Czech first
 // - meaning: see the Spanish word, pick the Czech one
@@ -15,8 +15,9 @@ import { shuffle } from "./util";
 // - blank:   fill the gap in a Spanish sentence, with the Czech translation shown
 export type Exercise = "intro" | "card" | "reverse" | "meaning" | "listen" | "spanish" | "blank";
 
-const FROM_SPANISH: Exercise[] = ["card", "meaning", "listen"];
-const FROM_CZECH: Exercise[] = ["reverse", "spanish", "blank"];
+// Flashcards are listed twice, so they come up most often.
+const FROM_SPANISH: Exercise[] = ["card", "card", "meaning", "listen"];
+const FROM_CZECH: Exercise[] = ["reverse", "reverse", "spanish", "blank"];
 
 // The Spanish of these is the answer, so it must not be shown or read aloud too early.
 export function asksForSpanish(exercise: Exercise): boolean {
@@ -25,7 +26,7 @@ export function asksForSpanish(exercise: Exercise): boolean {
 
 const MAX_TIMES_IN_LESSON = 3; // a word that is missed again and again waits for the next lesson
 
-// A new word comes twice: first it is introduced, then practised at the end of the lesson.
+// A new word comes twice: first as a flashcard, then practised at the end of the lesson.
 export function planLesson(words: Word[], cards: Record<string, CardState>, rng: () => number = Math.random): Word[] {
   return [...words, ...shuffle(words.filter((w) => !cards[w.id]), rng)];
 }
@@ -56,7 +57,7 @@ export function repeatLater(lesson: Session): void {
   if (!comesLater(lesson, word) && times < MAX_TIMES_IN_LESSON) lesson.words.push(word);
 }
 
-// The player already knows the introduced word, so it does not come again in this lesson.
+// The player already knows the new word, so it does not come again in this lesson.
 export function skipRepeats(lesson: Session): void {
   const word = lesson.words[lesson.index];
   lesson.words = lesson.words.filter((w, i) => i <= lesson.index || w !== word);
