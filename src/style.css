@@ -261,7 +261,6 @@ input[type="text"] {
   .headword { font-size: 2.1rem; }
   .ratings { gap: 6px; }
   .rating { padding: 10px 2px; font-size: 0.95rem; }
-  .rating .mode-text { font-size: 0.85rem; }
   .xpbar { width: 80px; }
   nav button { font-size: 0.85rem; }
   table { font-size: 0.85rem; }

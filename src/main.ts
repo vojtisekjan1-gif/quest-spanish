@@ -9,7 +9,7 @@ import {
   skipRepeats,
   type Exercise,
 } from "./exercises";
-import { whenDue, newCard, type CardState, type Rating } from "./srs";
+import { newCard, type CardState, type Rating } from "./srs";
 import { NEW_PER_SESSION, SESSION_SIZE, battleWords, buildStudyQueue, dueStudyWords } from "./study";
 import {
   BADGES,
@@ -958,10 +958,8 @@ function flashcardFront(word: Word): string {
 const RATINGS: Rating[] = ["again", "hard", "good", "easy"];
 const RATING_NAMES: Record<Rating, string> = { again: "Nevím", hard: "Těžce", good: "Dobře", easy: "Snadno" };
 
-// Shows under the rating when the word comes back.
-function ratingButton(word: Word, rating: Rating): string {
-  const when = whenDue(reviewWord(word, rating).due, Date.now());
-  return `<button class="rating ${rating}" data-action="rate" data-rating="${rating}"><strong>${RATING_NAMES[rating]}</strong><span class="mode-text">${when}</span></button>`;
+function ratingButton(rating: Rating): string {
+  return `<button class="rating ${rating}" data-action="rate" data-rating="${rating}"><strong>${RATING_NAMES[rating]}</strong></button>`;
 }
 
 function flashcardBack(word: Word): string {
@@ -970,7 +968,7 @@ function flashcardBack(word: Word): string {
     <div class="meaning">${esc(word.meaning)}</div>
     ${exampleBlock(word)}
     <p class="muted">Jak ti to šlo?</p>
-    <div class="ratings">${RATINGS.map((rating) => ratingButton(word, rating)).join("")}</div>`;
+    <div class="ratings">${RATINGS.map(ratingButton).join("")}</div>`;
 }
 
 // What a lesson question shows above its options. A gap has the Czech sentence with it,
