@@ -38,7 +38,7 @@ On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the execution policy
 - `src/questions.ts`: multiple-choice question types (pure, tested)
 - `src/sync.ts`: keeps the progress in a small online storage under the player's name, and joins two devices (merge is pure and tested)
 - `src/update.ts`: finds out that a newer version is on the web; the app then reloads itself on the home screen or "Kdo hraje?", never in the middle of a lesson
-- `src/speech.ts`: reads Spanish words aloud with the browser's voices; the 🔊 button shows only when the device has a Spanish voice
+- `src/speech.ts`: reads Spanish words aloud with the browser's voices; the 🔊 button shows when the device has a Spanish voice or does not say (an empty list, common on phones). An iPhone in silent mode mutes speech, so `unmuteIPhone` plays `public/silence.wav` first; Nastavení has a sound test
 - `src/art.ts`: SVG art for monsters, hero, items and map regions
 - `src/main.ts`: UI, screens and event handling (all texts are in Czech)
 - `src/data/words.ts`: word types, `exampleParts`, `plainExample`, `bareWord`

@@ -83,7 +83,7 @@ import {
 import { coinSvg, heroSvg, itemSvg, monsterSvg, regionSvg } from "./art";
 import { canSync, deletePlayer, loadPlayer, mergeProgress, playerKey, savePlayer } from "./sync";
 import { findNewVersion, reloadFor } from "./update";
-import { canSpeak, onVoicesReady, speak } from "./speech";
+import { canSpeak, onVoicesReady, speak, surelySpeaks } from "./speech";
 import { isComplete, newSession, restoreSession, saveSession, type Session } from "./session";
 
 type View = "home" | "study" | "sentences" | "result" | "more" | "adventure" | "words" | "achievements" | "settings";
@@ -412,7 +412,7 @@ function prepareExercise(): void {
   lessonChoice = null;
   const word = currentCard();
   if (!lesson || !word) return;
-  exercise = pickExercise(lesson, progress.cards, canSpeak());
+  exercise = pickExercise(lesson, progress.cards, surelySpeaks());
   if (exercise === "intro" || exercise === "card" || exercise === "reverse") return;
   const type = exercise === "listen" ? "meaning" : exercise;
   lessonQuestion = makeQuestion(type, word, WORDS.filter((w) => w.level === word.level));
@@ -1235,6 +1235,12 @@ function playerSetting(): string {
     <button data-action="change-player">Změnit hráče</button>`;
 }
 
+function soundTest(): string {
+  return `
+    <button data-action="speak" data-text="¡Hola! ¿Qué tal?">🔊 Vyzkoušet zvuk</button>
+    <p class="muted">Nic neslyšíš? Přidej hlasitost a na iPhonu vypni tichý režim.</p>`;
+}
+
 function settingsView(): string {
   const levelOptions = LEVELS.map(
     (level) => `<option value="${level}" ${level === progress.startLevel ? "selected" : ""}>${level}</option>`,
@@ -1247,7 +1253,7 @@ function settingsView(): string {
       </label>`}
       <label class="check"><input type="checkbox" id="auto-speak" ${progress.autoSpeak ? "checked" : ""} />
         Číst španělštinu nahlas automaticky</label>
-      ${canSpeak() ? "" : `<p class="muted">V tomto prohlížeči jsme nenašli španělský hlas, takže zatím nic neuslyšíš.</p>`}
+      ${canSpeak() ? soundTest() : `<p class="muted">V tomto prohlížeči jsme nenašli španělský hlas, takže zatím nic neuslyšíš.</p>`}
       <label>Denní cíl v bodech
         <input type="number" min="5" max="200" id="goal" value="${progress.dailyGoal}" />
       </label>
